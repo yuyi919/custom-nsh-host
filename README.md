@@ -4,7 +4,7 @@
 
 [调研与计时](research/README.md) · [上游对照与维护](research/UPSTREAM.md)
 
-本分支用于预构建实验。dschat 的官方 NSH 0.10.0 路径可以独立使用。下文涉及定制宿主的步骤仅适用于已接入该宿主的应用。
+`main` 维护 NSH 0.10.0 的预构建宿主。dschat 的官方 NSH 0.10.0 路径可以独立使用。下文涉及定制宿主的步骤仅适用于已接入该宿主的应用。
 
 | 平台 | CLI | 原生宿主 | GPUI 宿主 |
 | --- | --- | --- | --- |
@@ -14,7 +14,7 @@
 
 ## 图标实验
 
-此分支在编译器、Native 和 GPUI 中注册 `nsh-icon@0.2.5` 的 `Icon`。每个压缩包还附带 `nsh-icon-lucide@0.2.5` 的 `icons/lucide.ts` 和两个包的许可证。Lucide 的 Rust 注册函数为空，TSX 实际使用的是这份文件中的 SVG 常量。构建时按 crates.io 的 SHA-256 校验两个包。
+宿主项目在编译器、Native 和 GPUI 中注册 `nsh-icon@0.2.5` 的 `Icon`。每个压缩包还附带 `nsh-icon-lucide@0.2.5` 的 `icons/lucide.ts` 和两个包的许可证。Lucide 的 Rust 注册函数为空，TSX 实际使用的是这份文件中的 SVG 常量。构建时按 crates.io 的 SHA-256 校验两个包。
 
 `build.py` 的 CLI 测试把图标文件复制到临时应用，使用 `import { Icon } from "nsh-icon"` 和 `import { Search } from "./lucide"`。应用不声明这两个 Rust 依赖。在 Windows 上，NSH 0.10 可能因应用的 Rust 依赖另建宿主，导致预编译的模块缺失。需使用同一构建的编译器和宿主，旧预览版不含此功能。dschat 尚未自动接入图标文件。
 
@@ -25,7 +25,7 @@
 在 **Actions → NSH desktop binaries → Run workflow** 选择分支，勾选需要的目标。也可在仓库中用 GitHub CLI 单独构建 Windows Native。
 
 ```sh
-gh workflow run hosts.yml --ref experiment/nsh-0.10 -f windows_native=true -f windows_gpui=false -f linux_native=false
+gh workflow run hosts.yml --ref main -f windows_native=true -f windows_gpui=false -f linux_native=false
 ```
 
 需要其他组合时，填写 `build_targets` 覆盖三个默认勾选项。`full` 的优先级最高，勾选后构建全部九项。每个 CLI 任务运行搜索和 TSX 冒烟测试，Windows Native 任务另跑 quick-search 和原生模块测试。
@@ -50,15 +50,15 @@ gh workflow run hosts.yml --ref experiment/nsh-0.10 -f windows_native=true -f wi
 例如，构建三项，只发布其中两项。
 
 ```sh
-gh workflow run hosts.yml --ref experiment/nsh-0.10 \
+gh workflow run hosts.yml --ref main \
   -f build_targets=windows-x64-native,windows-x64-gpui,linux-x64-native \
   -f prerelease=true -f publish_targets=windows-x64-native,linux-x64-native
 ```
 
-已有成功运行时，以下命令只发布指定目标。将 RUN_ID 替换为原始运行编号，选择与原运行相同的分支。
+已有成功运行时，以下命令只发布指定目标。将 RUN_ID 替换为原始运行编号，`--ref` 必须与原运行分支一致。合并前在 `experiment/nsh-0.10` 上构建的产物仍需从该分支发布。
 
 ```sh
-gh workflow run hosts.yml --ref experiment/nsh-0.10 \
+gh workflow run hosts.yml --ref main \
   -f source_run_id=RUN_ID -f prerelease=true \
   -f publish_targets=windows-x64-native
 ```
