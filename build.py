@@ -10,9 +10,13 @@ import tempfile
 ROOT = Path(__file__).resolve().parent
 
 
+ASSETS = ROOT / "target/icon-assets"
+
+
 def smoke(binary):
     with tempfile.TemporaryDirectory() as tmp:
         app = Path(tmp)
+        (app / "lucide.ts").write_bytes((ASSETS / "lucide.ts").read_bytes())
         for src in (ROOT / "smoke").iterdir():
             if src.is_file():
                 (app / src.name).write_bytes(src.read_bytes())
@@ -58,6 +62,9 @@ def main():
         archive.add(binary, arcname=f"{folder}/{name}")
         archive.add("nsh/LICENSE-APACHE", arcname="licenses/NSH-APACHE")
         archive.add("FFF-LICENSE", arcname="licenses/FFF-MIT")
+        archive.add(ASSETS / "lucide.ts", arcname="icons/lucide.ts")
+        for license_file in ASSETS.glob("*-LICENSE"):
+            archive.add(license_file, arcname="licenses/" + license_file.name)
         archive.add("README.md", arcname="README.md")
 
 

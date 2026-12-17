@@ -8,6 +8,12 @@
 | Linux x64 | nsh | nsh-linux-host | nsh-gpui-host |
 | macOS ARM64 | nsh | nsh-macos-host | nsh-gpui-host |
 
+## 图标实验
+
+此分支在编译器、Native 和 GPUI 中注册 `nsh-icon@0.2.5` 的 `Icon`。每个压缩包还附带 `nsh-icon-lucide@0.2.5` 的 `icons/lucide.ts` 和两个包的许可证。Lucide 的 Rust 注册函数为空，TSX 实际使用的是这份文件中的 SVG 常量。构建时按 crates.io 的 SHA-256 校验两个包。
+
+`build.py` 的 CLI 测试把图标文件复制到临时应用，使用 `import { Icon } from "nsh-icon"` 和 `import { Search } from "./lucide"`。应用不声明这两个 Rust 依赖。在 Windows 上，NSH 0.10 可能因应用的 Rust 依赖另建宿主，导致预编译的模块缺失。需使用同一构建的编译器和宿主，旧预览版不含此功能。dschat 尚未自动接入图标文件。
+
 ## 开发构建
 
 推送到 `main` 或 `dev/**`、提交 PR 时，默认只构建 Windows x64 Native、Windows x64 GPUI 和 Linux x64 Native。产物在 Actions 运行页的 Artifacts，名称和目录布局与发布包一致。开发构建不会更新 Release。
