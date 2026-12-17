@@ -117,3 +117,8 @@ fn shared_index() {
     );
     assert!(!quick_search::apps_ready());
 }
+
+/// The same registries used by the running desktop host drive the npm imports.
+pub fn describe_host(sets: &[Registry]) -> String {
+    nsh_core::element::description::Description::of(sets).to_json()
+}

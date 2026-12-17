@@ -28,15 +28,16 @@ for name in ["nsh-cli", "nsh-linux-host", "nsh-macos-host", "nsh-windows-host", 
     rel = os.path.relpath("native", crate).replace(os.sep, "/")
     # macOS already has an optional icon dependency and registers it with nshm.
     icon_dep = 'nsh-icon = "=0.2.5"\n'
-    icon_set = ', nsh_icon::registry()'
+    custom_sets = "dschat_native::registry(), nsh_icon::registry()"
+    registry = custom_sets
     if name == "nsh-macos-host":
         icon_dep = ""
-        icon_set = ', #[cfg(not(feature = "nshm"))] nsh_icon::registry()'
+        registry = custom_sets.replace("nsh_icon::", '#[cfg(not(feature = "nshm"))] nsh_icon::')
         data = manifest.read_text().replace(', "dep:nsh-icon"', '').replace(
             'nsh-icon = { workspace = true, optional = true }', 'nsh-icon = "=0.2.5"')
         manifest.write_text(data)
     for path, old, new in [
-        (src, "vec![nsh_base::registry()]", "vec![nsh_base::registry(), dschat_native::registry()" + icon_set + "]"),
+        (src, "vec![nsh_base::registry()]", "vec![nsh_base::registry(), " + registry + "]"),
         (manifest, "[dependencies]\n", f'[dependencies]\ndschat-native = {{ path = "{rel}" }}\n{icon_dep}'),
     ]:
         data = path.read_text(encoding="utf-8")
@@ -49,6 +50,18 @@ for name in ["nsh-cli", "nsh-linux-host", "nsh-macos-host", "nsh-windows-host", 
         if data.count(old) != 1:
             raise SystemExit(f"Unexpected upstream layout in {path}")
         path.write_text(data.replace(old, new), encoding="utf-8")
+
+    if name in ("nsh-linux-host", "nsh-windows-host", "nsh-macos-host"):
+        data = src.read_text()
+        if "--describe-custom-nsh" not in data:
+            marker = "fn main() -> std::process::ExitCode {"
+            assert data.count(marker) == 1
+            src.write_text(data.replace(marker, marker + """
+    if std::env::args().nth(1).as_deref() == Some("--describe-custom-nsh") {
+        let sets = [""" + custom_sets + """];
+        println!("{}", dschat_native::describe_host(&sets));
+        return std::process::ExitCode::SUCCESS;
+    }"""))
 
 for name, directory in [("desktop", "nsh"), ("gpui", "nsh/crates/gpui")]:
     lock = Path("locks") / (name + ".lock")

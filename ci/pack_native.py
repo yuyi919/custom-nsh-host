@@ -24,7 +24,7 @@ def pack(archive, tag):
             for member in source:
                 if not member.isfile():
                     raise ValueError(f"Unexpected archive entry: {member.name}")
-                if member.name == executable or member.name.startswith(("licenses/", "icons/")):
+                if member.name in (executable, "native-modules.json") or member.name.startswith(("licenses/", "icons/")):
                     source.extract(member, root, filter="data")
         binary = root / executable
         if not binary.stat().st_size:
@@ -36,7 +36,7 @@ def pack(archive, tag):
             "os": [platform], "cpu": [cpu],
             "repository": "github:yuyi919/custom-nsh-host",
             "license": "SEE LICENSE IN licenses/",
-            "files": ["runtime", "licenses", "icons"],
+            "files": ["native-modules.json", "runtime", "licenses", "icons"],
             "exports": {"./package.json": "./package.json"},
         }
         (root / "package.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf8")

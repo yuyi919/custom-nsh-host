@@ -15,7 +15,7 @@ class NativePackageTests(unittest.TestCase):
             for system, platform, cpu in (("linux", "linux", "x64"), ("windows", "win32", "x64"), ("macos", "darwin", "arm64")):
                 host = f"runtime/{system}/nsh-{system}-host" + (".exe" if system == "windows" else "")
                 with tarfile.open(root / f"dschat-native-{system}-{cpu}.tar.gz", "w:gz") as archive:
-                    for name in (host, "licenses/FFF-MIT", "icons/lucide.ts"):
+                    for name in (host, "native-modules.json", "licenses/FFF-MIT", "icons/lucide.ts"):
                         entry = tarfile.TarInfo(name)
                         entry.size = 3
                         archive.addfile(entry, io.BytesIO(b"abc"))
@@ -30,6 +30,7 @@ class NativePackageTests(unittest.TestCase):
                     self.assertEqual(file.stem, f"nsh-host-native-{info['os'][0]}-{info['cpu'][0]}")
                     self.assertNotIn("scripts", info)
                     self.assertIn("package/licenses/FFF-MIT", package.getnames())
+                    self.assertIn("package/native-modules.json", package.getnames())
                     self.assertIn("package/icons/lucide.ts", package.getnames())
                     binary, = [p for p in package if p.name.startswith("package/runtime/")]
                     self.assertTrue(binary.mode & 0o111)

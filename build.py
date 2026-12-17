@@ -60,6 +60,16 @@ def main():
     with tarfile.open(f"dist/dschat-{args.component}-{args.platform}.tar.gz", "w:gz") as archive:
         folder = "bin" if args.component == "cli" else f"runtime/{system if args.component == 'native' else 'gpui'}"
         archive.add(binary, arcname=f"{folder}/{name}")
+        if args.component == "native":
+            description = subprocess.check_output([binary, "--describe-custom-nsh"], timeout=30)
+            sets = json.loads(description)["sets"]
+            exports = {s["specifier"]: {e["name"] for e in s["exports"]} for s in sets}
+            required = {"Fff", "QuickSearch"} if system == "windows" else {"Fff"}
+            if not required <= exports["dschat-native"] or "Icon" not in exports["nsh-icon"]:
+                raise ValueError("Incomplete Native registry")
+            path = target / "native-modules.json"
+            path.write_bytes(description)
+            archive.add(path, arcname=path.name)
         archive.add("nsh/LICENSE-APACHE", arcname="licenses/NSH-APACHE")
         if system == "windows":
             archive.add("quick-search/LICENSE", arcname="licenses/VeloFiles-MIT")
