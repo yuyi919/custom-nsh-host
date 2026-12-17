@@ -20,7 +20,7 @@
 
 ## 开发构建
 
-推送到 `main` 或 `dev/**`、提交 PR 时，默认只构建 Windows x64 Native、Windows x64 GPUI 和 Linux x64 Native。产物在 Actions 运行页的 Artifacts，名称和目录布局与发布包一致。开发构建不会更新 Release。
+推送到 `main` 或 `dev/**`、提交 PR 时，默认只构建 Windows x64 Native、Windows x64 GPUI 和 Linux x64 Native。产物在 Actions 运行页的 Artifacts，名称和目录布局与发布包一致。默认只保存构建产物。手动运行可以另选预发布。
 
 在 **Actions → NSH desktop binaries → Run workflow** 选择分支，勾选需要的目标。也可在仓库中用 GitHub CLI 单独构建 Windows Native。
 
@@ -28,7 +28,42 @@
 gh workflow run hosts.yml --ref experiment/nsh-0.10 -f windows_native=true -f windows_gpui=false -f linux_native=false
 ```
 
-开发产物沿用同一 NSH 版本、相同模块声明的定制 CLI。升级 NSH、改动模块接口或需要 CLI、macOS、Linux GPUI 时勾选 `full`，覆盖其他选项并构建全部九项。仅完整构建执行 CLI 的搜索和 TSX 冒烟测试。Windows Native 任务另跑 quick-search 和原生模块测试。
+需要其他组合时，填写 `build_targets` 覆盖三个默认勾选项。`full` 的优先级最高，勾选后构建全部九项。每个 CLI 任务运行搜索和 TSX 冒烟测试，Windows Native 任务另跑 quick-search 和原生模块测试。
+
+## 手动预发布
+
+进入 [NSH desktop binaries](https://github.com/yuyi919/custom-nsh-host/actions/workflows/hosts.yml)，点击 **Run workflow**，选择包含本流程的分支，勾选 `prerelease`。支持两种来源。
+
+- **本轮构建完成后发布**。留空 `source_run_id`，选择构建目标。只有整轮构建成功才会进入发布步骤。
+- **直接发布已有产物**。填写 `source_run_id`，取自 Actions 运行页 URL 中 `/runs/` 后的数字。此模式跳过编译，忽略所有构建选项。只能选择同仓库、同分支、同工作流、成功的 push 或手动运行，不能选 PR 或已失效的产物。发布标签指向原始构建提交。
+
+两种模式都可以在 `publish_targets` 填写要发布的产物名，用英文逗号分隔。留空将发布来源中全部可用的目标。每个产物独立选择，不会自动捎带其他组件。若改过原生模块声明，建议选入同一提交的编译器和运行时。
+
+| 平台 | Native | GPUI | CLI |
+| --- | --- | --- | --- |
+| Windows | `windows-x64-native` | `windows-x64-gpui` | `windows-x64-cli` |
+| Linux | `linux-x64-native` | `linux-x64-gpui` | `linux-x64-cli` |
+| macOS | `macos-arm64-native` | `macos-arm64-gpui` | `macos-arm64-cli` |
+
+`prerelease_tag` 可以指定新标签，如 `v0.0.2-windows.3`，留空生成 `v0.0.0-dev.<本次运行编号>`。已有标签、重复目标或不存在的目标会被拒绝。流程验证每份 Actions 压缩包的 SHA-256，只上传选中的 tar.gz 及对应的 SHA256SUMS，保留现有 Latest。预发布不改 dschat 的版本清单。
+
+例如，构建三项，只发布其中两项。
+
+```sh
+gh workflow run hosts.yml --ref experiment/nsh-0.10 \
+  -f build_targets=windows-x64-native,windows-x64-gpui,linux-x64-native \
+  -f prerelease=true -f publish_targets=windows-x64-native,linux-x64-native
+```
+
+已有成功运行时，以下命令只发布指定目标。将 RUN_ID 替换为原始运行编号，选择与原运行相同的分支。
+
+```sh
+gh workflow run hosts.yml --ref experiment/nsh-0.10 \
+  -f source_run_id=RUN_ID -f prerelease=true \
+  -f publish_targets=windows-x64-native
+```
+
+本地运行 `python3 -m unittest discover -s ci` 检查选择与校验逻辑，测试不会实际发布。使用 Python 3.11 或更新版本。
 
 ## 首次发布
 

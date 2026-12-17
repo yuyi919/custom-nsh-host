@@ -90,7 +90,7 @@ cargo tree --locked --manifest-path native/Cargo.toml --target x86_64-unknown-li
 ```
 
 4. 在真实目标机运行 [build.py](../build.py)。例如 Windows x64 上依次执行 `python build.py cli windows-x64` 和 `python build.py native windows-x64`。按需要替换后端。检查 TSX 导入、Native 窗口、GPUI 窗口、图标可见性、sidecar、打包文件及许可。Linux 上解析 Windows 依赖树只能核对条件依赖，不能验证 Windows 编译。
-5. 对照 [hosts.yml](../.github/workflows/hosts.yml) 选择最低成本的验证。文档改动可在普通工作分支本地检查。只测 Windows Native 时按 [README](../README.md#开发构建) 手动选择一项。该任务不会生成新的 CLI。原生声明变化时不能用旧 CLI 验收，需另构建同提交的 CLI 或在发布前验证完整矩阵。推送 v 开头的标签将触发正式发布，不能用作试跑。
+5. 对照 [hosts.yml](../.github/workflows/hosts.yml) 选择最低成本的验证。文档改动可在普通工作分支本地检查。只测 Windows Native 时按 [README](../README.md#开发构建) 手动选择一项。原生声明变化时，可通过 build_targets 选择同平台的 CLI 和宿主。参考[手动预发布](../README.md#手动预发布)，用 publish_targets 挑选子集，也能按原运行编号复用产物。推送 v 开头的标签将触发正式发布，不能用作试跑。
 6. 分发前核验同提交的 CLI 和宿主、SHA256SUMS、平台及后端。需要读取私有发布时，仅给消费仓库的 NSH_HOST_TOKEN 授予该宿主仓库的 Contents 读取权限。不要把值写进文档、日志或应用配置。若要使用 [复合 Action](../action.yml)，还需允许消费仓库访问，确认所选引用包含该 Action。
 7. dschat 再独立核对官方 CLI、Web、GPUI、bytecode、脚本版本和开发文档。若试验定制宿主，在独立分支同时测纯 TSX 应用和有本地 Rust 依赖的应用。发现注册表错配时先退回上一个匹配的 CLI 与宿主组合，保留应用清单和锁文件以便复现。
 
