@@ -10,3 +10,10 @@ publish = false
 nsh-core = { path = "../nsh/crates/nsh-core" }
 fff-search = { version = "=0.12.1", default-features = false, features = ["ripgrep"] }
 tokio = { version = "1", features = ["rt"] }
+
+[features]
+default = ["quick-search"]
+quick-search = ["dep:quick-search"]
+
+[target.'cfg(windows)'.dependencies]
+quick-search = { path = "../quick-search", optional = true }

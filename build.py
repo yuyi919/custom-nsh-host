@@ -61,6 +61,8 @@ def main():
         folder = "bin" if args.component == "cli" else f"runtime/{system if args.component == 'native' else 'gpui'}"
         archive.add(binary, arcname=f"{folder}/{name}")
         archive.add("nsh/LICENSE-APACHE", arcname="licenses/NSH-APACHE")
+        if system == "windows":
+            archive.add("quick-search/LICENSE", arcname="licenses/VeloFiles-MIT")
         archive.add("FFF-LICENSE", arcname="licenses/FFF-MIT")
         archive.add(ASSETS / "lucide.ts", arcname="icons/lucide.ts")
         for license_file in ASSETS.glob("*-LICENSE"):

@@ -8,6 +8,8 @@ use std::{sync::Mutex, time::Duration};
 #[native_module("dschat-native")]
 fn native(registry: &mut Registry) {
     registry.module::<Fff>();
+    #[cfg(all(windows, feature = "quick-search"))]
+    registry.module::<quick::QuickSearch>();
 }
 
 /// Fuzzy search over one watched workspace at a time.
@@ -24,10 +26,17 @@ impl Fff {
     }
 }
 
+#[cfg(all(windows, feature = "quick-search"))]
+mod quick;
+
 // Serialize workspace changes and queries off the UI thread.
 static INDEX: Mutex<Option<(String, SharedFilePicker)>> = Mutex::new(None);
 
 fn find(root: String, query: &str) -> Result<Vec<String>, String> {
+    search_files(root, query, false)
+}
+
+fn search_files(root: String, query: &str, _with_pinyin: bool) -> Result<Vec<String>, String> {
     let path = std::path::Path::new(&root);
     if !path.is_absolute() || !path.is_dir() {
         return Err("Expected an absolute workspace directory".into());
@@ -68,11 +77,16 @@ fn find(root: String, query: &str) -> Result<Vec<String>, String> {
             ..Default::default()
         },
     );
-    Ok(results
+    let paths: Vec<_> = results
         .items
         .iter()
         .map(|item| item.relative_path(picker))
-        .collect())
+        .collect();
+    #[cfg(all(windows, feature = "quick-search"))]
+    if _with_pinyin {
+        return Ok(quick::merge(picker, query, paths));
+    }
+    Ok(paths)
 }
 
 #[test]
@@ -87,4 +101,19 @@ fn search_workspace() {
                 .any(|s| s.ends_with(file))
         );
     }
+}
+
+#[cfg(all(windows, feature = "quick-search"))]
+#[test]
+fn shared_index() {
+    let root = env!("CARGO_MANIFEST_DIR").to_owned();
+    let results = search_files(root, "zwcs", true).unwrap();
+    assert_eq!(
+        results
+            .iter()
+            .filter(|s| s.ends_with("中文测试.txt"))
+            .count(),
+        1
+    );
+    assert!(!quick_search::apps_ready());
 }

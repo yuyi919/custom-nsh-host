@@ -88,3 +88,18 @@ python build.py gpui linux-x64
 prepare.py 校验上游提交，向 CLI 和四个宿主入口加入同一个 registry，再恢复两个工作区锁文件。nsh/ 是可再生成的源码目录。增加模块时在 native/src/lib.rs 注册，在 native/Cargo.toml 添加依赖。依赖变化后，先运行一次 prepare.py，分别对 native、nsh、nsh/crates/gpui 的 Cargo.toml 执行 cargo metadata --format-version 1，保存 native/Cargo.lock 并将后两个 Cargo.lock 分别复制到 locks/desktop.lock 和 locks/gpui.lock。再次运行 prepare.py 前先保存锁文件。升级 NSH 时还需更新标签、提交校验和注册位置，并同步应用版本。
 
 CI 在 CLI 任务中运行 Rust 搜索测试、TSX 打包和无界面搜索测试。宿主任务编译对应二进制。发布前请在目标机器实测窗口、图形驱动、系统依赖和 sidecar。NSH 按 Apache-2.0 发布，FFF 按 MIT 发布，分发时请保留相关许可并核查其余依赖许可。
+
+## Windows 按需搜索
+
+Windows 版默认启用 `dschat-native` 的 `quick-search` feature。它使用 [VeloFiles 的只读子集](quick-search/README.md)。其他平台不链接该依赖。宿主不包含索引服务、服务通信、提权、MFT、USN 监听或启动应用的代码路径。即使以管理员身份运行也使用相同路径。
+
+在 Windows 同版本编译器和宿主中可从 `dschat-native` 导入 `Fff` 和 `QuickSearch`。跨平台应用请将仅限 Windows 的导入放在平台专用入口中。
+
+| 调用 | 行为 |
+| --- | --- |
+| `Fff.search(root, query)` | 原有项目搜索，返回最多 50 个相对路径，不枚举应用 |
+| `QuickSearch.files(root, query)` | 复用同一个 FFF 工作区，交替合并普通匹配和中文文件名拼音匹配，去重后最多 50 个相对路径 |
+| `QuickSearch.appsReady()` | 只读缓存状态，不触发扫描 |
+| `QuickSearch.apps(query)` | 首次非空查询扫描开始菜单和桌面快捷方式，并加入系统工具。返回最多 50 个含 name 和 path 的对象，不执行结果 |
+
+两个文件接口共享一个活动根目录和 FFF 的文件监听器。切换根目录会替换旧索引。拼音补充匹配会遍历内存中的文件名，适合显式查询。应用列表在进程内缓存至退出，安装新程序后需重启宿主才能刷新。没有全盘后台索引。
