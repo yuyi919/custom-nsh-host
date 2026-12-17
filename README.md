@@ -1,6 +1,10 @@
 # DSChat 桌面宿主
 
-这个模板独立于 dschat。它固定 [NSH v0.10.0](https://github.com/longbridge/nsh/tree/138a434c038b0d7604eb8eaf82719aeb882629b2) 和 fff-search 0.12.1。每次发布生成九个压缩包和 SHA256SUMS。每台机器取同一版本的 CLI 和一个宿主即可。
+这个模板独立于 dschat。它固定 [NSH v0.10.0](https://github.com/longbridge/nsh/tree/138a434c038b0d7604eb8eaf82719aeb882629b2) 和 fff-search 0.12.1。完整发布生成九个压缩包和 SHA256SUMS，部分平台的预发布以实际资产为准。每台机器取同一版本的 CLI 和一个宿主即可。
+
+[调研与计时](research/README.md) · [上游对照与维护](research/UPSTREAM.md)
+
+本分支用于预构建实验。dschat 的官方 NSH 0.10.0 路径可以独立使用。下文涉及定制宿主的步骤仅适用于已接入该宿主的应用。
 
 | 平台 | CLI | 原生宿主 | GPUI 宿主 |
 | --- | --- | --- | --- |
@@ -24,7 +28,7 @@
 gh workflow run hosts.yml --ref experiment/nsh-0.10 -f windows_native=true -f windows_gpui=false -f linux_native=false
 ```
 
-开发产物沿用同一 NSH 版本、相同模块声明的定制 CLI。升级 NSH、改动模块接口或需要 CLI、macOS、Linux GPUI 时勾选 `full`，覆盖其他选项并构建全部九项。仅完整构建执行 CLI 的搜索和 TSX 冒烟测试。
+开发产物沿用同一 NSH 版本、相同模块声明的定制 CLI。升级 NSH、改动模块接口或需要 CLI、macOS、Linux GPUI 时勾选 `full`，覆盖其他选项并构建全部九项。仅完整构建执行 CLI 的搜索和 TSX 冒烟测试。Windows Native 任务另跑 quick-search 和原生模块测试。
 
 ## 首次发布
 
@@ -45,6 +49,7 @@ git push origin v0.1.0
   with:
     version: v0.1.0
     backend: gpui
+    token: ${{ secrets.NSH_HOST_TOKEN }}
 - shell: pwsh
   run: ./scripts/package-windows-gpui.ps1 -Mode prebuilt
 ```
@@ -75,7 +80,7 @@ Fff.search 接收可信的绝对工作区目录和模糊查询，返回最多 50
 
 ## 维护宿主
 
-使用稳定版 Rust、Python 3.12、Git 和对应平台的构建依赖，详见 .github/workflows/hosts.yml。在模板根目录执行以下命令。
+详见[维护与升级检查清单](research/UPSTREAM.md)。使用稳定版 Rust、Python 3.12、Git、curl 和对应平台的构建依赖，详见 .github/workflows/hosts.yml。在模板根目录执行以下命令。
 
 ```sh
 python prepare.py
@@ -91,7 +96,7 @@ CI 在 CLI 任务中运行 Rust 搜索测试、TSX 打包和无界面搜索测�
 
 ## Windows 按需搜索
 
-Windows 版默认启用 `dschat-native` 的 `quick-search` feature。它使用 [VeloFiles 的只读子集](quick-search/README.md)。其他平台不链接该依赖。宿主不包含索引服务、服务通信、提权、MFT、USN 监听或启动应用的代码路径。即使以管理员身份运行也使用相同路径。
+Windows 版默认启用 `dschat-native` 的 `quick-search` feature。它使用 [VeloFiles 的只读子集](quick-search/README.md)。其他平台不链接该依赖。该搜索模块不包含索引服务、服务通信、提权、MFT、USN 监听或启动应用的代码路径。即使以管理员身份运行也使用相同路径。
 
 在 Windows 同版本编译器和宿主中可从 `dschat-native` 导入 `Fff` 和 `QuickSearch`。跨平台应用请将仅限 Windows 的导入放在平台专用入口中。
 

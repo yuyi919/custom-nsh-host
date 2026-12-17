@@ -1,0 +1,97 @@
+# 上游对照与维护
+
+从[调研结论](README.md)选择需要复查的模块。先区分直接依赖、复制改写的源码和仅供阅读的项目。升级一项时保持其他基线不变，以便定位回归。
+
+## 对照表
+
+以下链接指向本次读过的源码快照。实际发布以仓库锁文件、构建提交和产物清单为准。
+
+| 上游和基线 | 本仓关系 | 优先核对 |
+| --- | --- | --- |
+| [longbridge/nsh · v0.10.0](https://github.com/longbridge/nsh/tree/138a434c038b0d7604eb8eaf82719aeb882629b2) | [prepare.py](../prepare.py) 校验提交并修改生成目录 | nsh-cli 的 own_sets、runtime_nshm、rust_app；四个桌面入口的 registry；GPUI 工作区、字节码与运行时布局 |
+| [dmtrKovalenko/fff · 0.12.1](https://github.com/dmtrKovalenko/fff/tree/a0ad633f6a2657752dab89b4819249a3115faaf6/crates/fff-core) | [native/Cargo.toml](../native/Cargo.toml) 精确锁定 fff-search | FilePicker、文件监听与取消、共享读锁、相对路径、溢出文件和删除标志 |
+| [native-shell/nsh-icon · 0.2.5](https://github.com/native-shell/nsh-icon/tree/e546129b6306c8b526b4b24d0364ed604eb6fad3) | 编译 nsh-icon，提取同版本 Lucide 的 TS 导出与两份许可证 | src/tsx.rs、sets/lucide 的 nsh.json、原生注册、tsx/index.ts、crate 发布内容和校验值 |
+| [shixiaozhong/VeloFiles](https://github.com/shixiaozhong/VeloFiles/tree/ee527aaa246f99d773057d28cfbda32c8eba0fc8/ext) | 仅 [quick-search](../quick-search/README.md) 有复制改写，MIT；其余是候选 | apps.rs、matcher.rs、pinyin_util.rs；另读 index.rs、lib.rs 判断初始化和权限变化 |
+| [minifish-org/nsh-ghostty](https://github.com/minifish-org/nsh-ghostty/tree/43afd626f96de9f6bbfafe535898d2a0908afdac) | Rust 终端参考 | Cargo.toml、字节流、剪贴板约定、外部构建工具 |
+| [richerfu/nsh-ghostty](https://github.com/richerfu/nsh-ghostty/tree/f5df58f080ba6ea7e1049475663e61f06042393f) | 组件和渲染参考 | native/src、TSX 导出、gpu 和 pty 特性、NOTICE |
+| [zsakvo/haiku](https://github.com/zsakvo/haiku/tree/2614c26c205f6ec45007bfa0fd05b1d7ee903c72/native) | 播放架构参考 | native/Cargo.toml、haiku-audio 的 player.rs 和 playback.rs，解码与设备错误如何分层 |
+
+## 如何比较两个上游版本
+
+在宿主仓库之外准备参考副本。以下 Bash 示例读取 VeloFiles 默认分支，实际合入时记录解析出的完整提交。参考仓库已有本地修改时，使用独立副本或 git show，避免覆盖工作区。
+
+```bash
+git clone --filter=blob:none https://github.com/shixiaozhong/VeloFiles.git ../VeloFiles-review
+cd ../VeloFiles-review
+git fetch origin --tags
+base=ee527aaa246f99d773057d28cfbda32c8eba0fc8
+candidate=$(git rev-parse origin/HEAD)
+git log --oneline "$base..$candidate" -- ext/quick-search
+git diff --stat "$base" "$candidate" -- ext/quick-search LICENSE
+git diff "$base" "$candidate" -- ext/quick-search/src/{apps,matcher,pinyin_util,index,lib}.rs
+```
+
+对 NSH 选择明确的发行标签，用 `git rev-parse 'v0.10.0^{commit}'` 解析提交。对 crates.io 包，先下载目标版本的 .crate，核对发布索引 checksum，再查看包内 .cargo_vcs_info.json 的 git.sha1 和 path_in_vcs。以实际发布内容复查生成文件，Git 工作树可能缺少这些文件。不要只看默认分支的最新 README。
+
+### 复算依赖规模
+
+在对应快照下执行以下函数，参数为 Cargo.toml 路径。VeloFiles 的六个模块和 minifish-org 使用随仓库提交的锁文件。richerfu 此次解析到 nsh-core 0.7.2；若检出后没有 Cargo.lock，先在临时副本执行 cargo generate-lockfile 并保存生成文件，后续解析可能浮动。
+
+```bash
+set -o pipefail
+count_windows_packages() {
+  local manifest="$1"
+  shift
+  cargo tree --locked --manifest-path "$manifest" --target x86_64-pc-windows-msvc \
+    --edges normal,build --prefix none "$@" |
+    awk '{print $1, $2}' | LC_ALL=C sort -u | wc -l
+}
+# 在 VeloFiles 仓库根目录
+for name in git os-shell disk-tree quick-search explorer-fs file-preview; do
+  printf '%s ' "$name"
+  count_windows_packages "ext/$name/Cargo.toml"
+done
+# 在各个 nsh-ghostty 仓库根目录分别运行第一行，第二行只用于 richerfu
+# count_windows_packages Cargo.toml
+# count_windows_packages Cargo.toml --no-default-features
+```
+
+### 移植 quick-search 修复
+
+1. 对照上游旧版与新版，再对照旧版与本仓适配，区分上游修复和本仓有意删减的能力。应用枚举来自 apps.rs，评分来自 matcher.rs，拼音转换来自 pinyin_util.rs。缓存、异步桥接和排名融合分别维护在 [quick-search/src/lib.rs](../quick-search/src/lib.rs) 和 [native/src/quick.rs](../native/src/quick.rs)。
+2. 按函数移植修复，保留 MIT 许可。不要覆盖整个 src 或恢复上游 registry、服务二进制、服务探测、提权、应用启动和全盘扫描。检查状态读取和空查询不会创建缓存，文件搜索不会枚举应用。
+3. Windows 上用普通账户测试首次应用查询和重复查询、中文首字母与全拼、重复命中、删除文件、切换工作区和超过 50 项的截断。确认没有 UAC、服务启动或新建全盘监听。旧版 Fff.search 也应单独回归。
+4. 同步修改本页和 [quick-search 来源说明](../quick-search/README.md) 的基线。记录移植的上游提交、保留的差异和未验证平台。
+
+## 宿主升级和验证顺序
+
+1. 在干净的宿主工作树升级。先保存已有 nsh/ 的人工修改，使用新工作树重新生成。只改生成目录会丢失修改。[prepare.py](../prepare.py) 对已有目录只校验 HEAD，且每次执行都会从 locks/ 恢复两个工作区的锁文件。
+2. 修改 NSH 标签、REV 和必要的补丁锚点。检查 macOS 的 nshm 功能开关不会重复注册 Icon。更新图标时同步两份版本、两份校验和、许可证与 TS 路径。更新 FFF 时检查 native 对文件列表和监听器的假设。
+3. 从仓库根目录运行以下检查。仅在有意改变依赖时执行中间的锁文件刷新步骤，先保存结果再重新执行 prepare.py。
+
+```bash
+python prepare.py
+git -C nsh diff --stat
+# 仅依赖升级时执行
+for manifest in native quick-search nsh nsh/crates/gpui; do
+  cargo metadata --manifest-path "$manifest/Cargo.toml" --format-version 1 >/dev/null
+done
+cp nsh/Cargo.lock locks/desktop.lock
+cp nsh/crates/gpui/Cargo.lock locks/gpui.lock
+git diff -- native/Cargo.lock quick-search/Cargo.lock locks/
+```
+
+```bash
+cargo test --locked --manifest-path quick-search/Cargo.toml
+cargo test --locked --manifest-path native/Cargo.toml
+cargo test --locked --manifest-path native/Cargo.toml --no-default-features
+cargo tree --locked --manifest-path native/Cargo.toml --target x86_64-pc-windows-msvc --depth 1
+cargo tree --locked --manifest-path native/Cargo.toml --target x86_64-unknown-linux-gnu --depth 1
+```
+
+4. 在真实目标机运行 [build.py](../build.py)。例如 Windows x64 上依次执行 `python build.py cli windows-x64` 和 `python build.py native windows-x64`。按需要替换后端。检查 TSX 导入、Native 窗口、GPUI 窗口、图标可见性、sidecar、打包文件及许可。Linux 上解析 Windows 依赖树只能核对条件依赖，不能验证 Windows 编译。
+5. 对照 [hosts.yml](../.github/workflows/hosts.yml) 选择最低成本的验证。文档改动可在普通工作分支本地检查。只测 Windows Native 时按 [README](../README.md#开发构建) 手动选择一项。该任务不会生成新的 CLI。原生声明变化时不能用旧 CLI 验收，需另构建同提交的 CLI 或在发布前验证完整矩阵。推送 v 开头的标签将触发正式发布，不能用作试跑。
+6. 分发前核验同提交的 CLI 和宿主、SHA256SUMS、平台及后端。需要读取私有发布时，仅给消费仓库的 NSH_HOST_TOKEN 授予该宿主仓库的 Contents 读取权限。不要把值写进文档、日志或应用配置。若要使用 [复合 Action](../action.yml)，还需允许消费仓库访问，确认所选引用包含该 Action。
+7. dschat 再独立核对官方 CLI、Web、GPUI、bytecode、脚本版本和开发文档。若试验定制宿主，在独立分支同时测纯 TSX 应用和有本地 Rust 依赖的应用。发现注册表错配时先退回上一个匹配的 CLI 与宿主组合，保留应用清单和锁文件以便复现。
+
+每次升级在调研记录中追加一行，写明上游旧提交与新提交、宿主提交、平台、构建配置、缓存条件、计时边界、测试链接和剩余风险。记录可下载版本时另列标签与资产，避免把分支能力误写成已发布能力。
