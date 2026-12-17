@@ -8,9 +8,21 @@
 | Linux x64 | nsh | nsh-linux-host | nsh-gpui-host |
 | macOS ARM64 | nsh | nsh-macos-host | nsh-gpui-host |
 
+## 开发构建
+
+推送到 `main` 或 `dev/**`、提交 PR 时，默认只构建 Windows x64 Native、Windows x64 GPUI 和 Linux x64 Native。产物在 Actions 运行页的 Artifacts，名称和目录布局与发布包一致。开发构建不会更新 Release。
+
+在 **Actions → NSH desktop binaries → Run workflow** 选择分支，勾选需要的目标。也可在仓库中用 GitHub CLI 单独构建 Windows Native。
+
+```sh
+gh workflow run hosts.yml --ref experiment/nsh-0.10 -f windows_native=true -f windows_gpui=false -f linux_native=false
+```
+
+开发产物沿用同一 NSH 版本、相同模块声明的定制 CLI。升级 NSH、改动模块接口或需要 CLI、macOS、Linux GPUI 时勾选 `full`，覆盖其他选项并构建全部九项。仅完整构建执行 CLI 的搜索和 TSX 冒烟测试。
+
 ## 首次发布
 
-将模板根目录完整提交到新的 GitHub 仓库，保留隐藏的 .github 目录。main 推送、PR 和手动触发都会构建并上传 Actions artifacts。推送 v 开头的版本标签会构建并在九个任务全成功后生成 Release。首次可用以下命令。
+将模板根目录完整提交到新的 GitHub 仓库，保留隐藏的 .github 目录。推送 v 开头的版本标签会构建并在九个任务全成功后生成 Release。首次可用以下命令。
 
 ```sh
 git tag v0.1.0
