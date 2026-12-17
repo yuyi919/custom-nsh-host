@@ -1,6 +1,6 @@
 # DSChat 桌面宿主
 
-这个模板独立于 dschat。它固定 [NSH v0.9.0](https://github.com/longbridge/nsh/tree/24aaed6cad66d4456cbaae5145694dd9c1aafae0) 和 fff-search 0.12.1。每次发布生成九个压缩包和 SHA256SUMS。每台机器取同一版本的 CLI 和一个宿主即可。
+这个模板独立于 dschat。它固定 [NSH v0.10.0](https://github.com/longbridge/nsh/tree/138a434c038b0d7604eb8eaf82719aeb882629b2) 和 fff-search 0.12.1。每次发布生成九个压缩包和 SHA256SUMS。每台机器取同一版本的 CLI 和一个宿主即可。
 
 | 平台 | CLI | 原生宿主 | GPUI 宿主 |
 | --- | --- | --- | --- |

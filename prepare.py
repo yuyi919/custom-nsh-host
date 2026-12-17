@@ -4,11 +4,11 @@ import os
 import shutil
 import subprocess
 
-REV = "24aaed6cad66d4456cbaae5145694dd9c1aafae0"
+REV = "138a434c038b0d7604eb8eaf82719aeb882629b2"
 ROOT = Path(__file__).resolve().parent
 os.chdir(ROOT)
 if not Path("nsh").exists():
-    subprocess.run(["git", "clone", "--depth=1", "--branch=v0.9.0",
+    subprocess.run(["git", "clone", "--depth=1", "--branch=v0.10.0",
                     "https://github.com/longbridge/nsh.git", "nsh"], check=True)
 if subprocess.check_output(["git", "-C", "nsh", "rev-parse", "HEAD"], text=True).strip() != REV:
     raise SystemExit("Unexpected NSH revision")
