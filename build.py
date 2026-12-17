@@ -1,0 +1,65 @@
+"""Build one desktop binary, check its target, and preserve executable bits in tar."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import tarfile
+import tempfile
+
+ROOT = Path(__file__).resolve().parent
+
+
+def smoke(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        app = Path(tmp)
+        for src in (ROOT / "smoke").iterdir():
+            if src.is_file():
+                (app / src.name).write_bytes(src.read_bytes())
+        (app / "Search.test.tsx").write_text(
+            'import { expect, test } from "nsh/test";\n'
+            'import { Fff } from "dschat-native";\n'
+            'test("search from TSX", async () => {\n'
+            f'  const hits = await Fff.search({json.dumps(str(app))}, "App.tsx");\n'
+            '  expect(hits).toContain("App.tsx");\n'
+            '});\n', encoding="utf-8")
+        subprocess.run([binary, "build", "--release", "-o", "out"], cwd=app, check=True)
+        if not (app / "out/bundle.nshc").stat().st_size:
+            raise SystemExit("Empty bundle")
+        subprocess.run([binary, "test"], cwd=app, check=True)
+
+
+def main():
+    os.chdir(ROOT)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("component", choices=["cli", "native", "gpui"])
+    parser.add_argument("platform", choices=["linux-x64", "windows-x64", "macos-arm64"])
+    args = parser.parse_args()
+    system = args.platform.split("-")[0]
+    triple = {"linux": "x86_64-unknown-linux-gnu", "windows": "x86_64-pc-windows-msvc",
+              "macos": "aarch64-apple-darwin"}[system]
+    if f"host: {triple}" not in subprocess.check_output(["rustc", "-vV"], text=True).splitlines():
+        raise SystemExit("Use a runner matching the selected target")
+    target = Path(os.environ.get("CARGO_TARGET_DIR", "target")).resolve()
+    pkg = {"cli": "nsh-cli", "native": f"nsh-{system}-host", "gpui": "nsh-gpui-host"}[args.component]
+    manifest = "nsh/crates/gpui/Cargo.toml" if args.component == "gpui" else "nsh/Cargo.toml"
+    cmd = ["cargo", "build", "--locked", "--release", "--manifest-path", manifest,
+           "--target-dir", target, "-p", pkg]
+    if system == "macos" and args.component == "gpui":
+        cmd += ["--features", "runtime-shaders"]
+    subprocess.run(cmd, check=True)
+    name = ("nsh" if args.component == "cli" else pkg) + (".exe" if system == "windows" else "")
+    binary = target / "release" / name
+    if args.component == "cli":
+        smoke(binary)
+    Path("dist").mkdir(exist_ok=True)
+    with tarfile.open(f"dist/dschat-{args.component}-{args.platform}.tar.gz", "w:gz") as archive:
+        folder = "bin" if args.component == "cli" else f"runtime/{system if args.component == 'native' else 'gpui'}"
+        archive.add(binary, arcname=f"{folder}/{name}")
+        archive.add("nsh/LICENSE-APACHE", arcname="licenses/NSH-APACHE")
+        archive.add("FFF-LICENSE", arcname="licenses/FFF-MIT")
+        archive.add("README.md", arcname="README.md")
+
+
+if __name__ == "__main__":
+    main()

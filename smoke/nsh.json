@@ -1,0 +1,7 @@
+{
+  "name": "DSChat Search",
+  "id": "dev.dschat.search",
+  "version": "0.1.0",
+  "build": 1,
+  "entry": "App.tsx"
+}

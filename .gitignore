@@ -1,0 +1,6 @@
+/nsh/
+/target/
+/native/target/
+/dist/
+.nsh/
+__pycache__/

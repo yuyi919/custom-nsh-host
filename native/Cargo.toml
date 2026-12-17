@@ -1,0 +1,12 @@
+[package]
+name = "dschat-native"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+nsh-core = { path = "../nsh/crates/nsh-core" }
+fff-search = { version = "=0.12.1", default-features = false, features = ["ripgrep"] }
+tokio = { version = "1", features = ["rt"] }

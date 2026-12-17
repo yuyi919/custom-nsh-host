@@ -1,0 +1,72 @@
+# DSChat 桌面宿主
+
+这个模板独立于 dschat。它固定 [NSH v0.9.0](https://github.com/longbridge/nsh/tree/24aaed6cad66d4456cbaae5145694dd9c1aafae0) 和 fff-search 0.12.1。每次发布生成九个压缩包和 SHA256SUMS。每台机器取同一版本的 CLI 和一个宿主即可。
+
+| 平台 | CLI | 原生宿主 | GPUI 宿主 |
+| --- | --- | --- | --- |
+| Windows x64 | nsh.exe | nsh-windows-host.exe | nsh-gpui-host.exe |
+| Linux x64 | nsh | nsh-linux-host | nsh-gpui-host |
+| macOS ARM64 | nsh | nsh-macos-host | nsh-gpui-host |
+
+## 首次发布
+
+将模板根目录完整提交到新的 GitHub 仓库，保留隐藏的 .github 目录。main 推送、PR 和手动触发都会构建并上传 Actions artifacts。推送 v 开头的版本标签会构建并在九个任务全成功后生成 Release。首次可用以下命令。
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+## 在 dschat 的 Windows 打包工作流使用
+
+以下片段放在已有的 checkout、Node、pnpm、Bun 和依赖安装之后，替换官方 NSH 安装、GPUI 组件下载和 Rust 构建步骤。将 OWNER/REPO 换成宿主仓库，保持 Action 引用和 version 一致。私有仓库还需在 Actions 设置里允许 dschat 使用此 Action，并通过 token 输入传入对宿主仓库有 Contents 只读权限的令牌。
+
+```yaml
+- uses: OWNER/REPO@v0.1.0
+  id: desktop
+  with:
+    version: v0.1.0
+    backend: gpui
+- shell: pwsh
+  run: ./scripts/package-windows-gpui.ps1 -Mode prebuilt
+```
+
+Action 调用 GitHub CLI 下载并校验两份压缩包，把 bin 加到 PATH。Windows GPUI 模式还会设置 NSH_INSTALL_DIR，兼容 dschat 的 prebuilt 查找路径。该脚本生成便携包，原有 standalone 安装程序仍需要单独构建。其他平台可将 backend 设为 native 或 gpui，用 steps.desktop.outputs.host 取得路径。
+
+## 前端和本地运行
+
+```ts
+import { Fff } from "dschat-native";
+
+export async function searchFiles(workspace: string, query: string) {
+  return await Fff.search(workspace, query);
+}
+```
+
+将同一标签的两个 tar.gz 解压到同一目录，把 bin 加到 PATH。项目目录中运行以下命令，按平台替换最后一行的宿主名。
+
+```sh
+nsh check
+nsh build --release -o .nsh/out
+/path/to/host/runtime/gpui/nsh-gpui-host --bundle .nsh/out/bundle.nshc
+```
+
+CLI 与宿主静态注册相同模块。无需在应用的 nsh.json 声明该模块或安装 Cargo。保留输出目录中的 app.json 和资源。宿主按 NSH 的 runtime/<后端> 目录布局存放。开发时可用配套 CLI 执行 nsh run --target gpui，或将 gpui 换成已安装的 linux、macos、windows。若机器上设置过 NSH_RUNTIME，请将它指向解压后的 runtime 目录。首次 check 仍可能下载 TypeScript 检查工具。
+
+Fff.search 接收可信的绝对工作区目录和模糊查询，返回最多 50 个相对文件路径。首次查询在后台建立索引，等待上限 30 秒。进程复用最近一个目录的索引和文件监听，切换目录时替换。当前只做文件名和路径匹配，未开放全文 grep。原生文件访问绕过 JS 沙箱，仅加载可信 bundle，只把用户选择的目录交给搜索模块。Linux 原生宿主依赖 GTK4 和 WebKitGTK 6，GPUI 依赖 GPU、GTK3、WebKitGTK 4.1 和 GStreamer。产物是上游开发宿主，未签名，未公证。
+
+## 维护宿主
+
+使用稳定版 Rust、Python 3.12、Git 和对应平台的构建依赖，详见 .github/workflows/hosts.yml。在模板根目录执行以下命令。
+
+```sh
+python prepare.py
+cargo test --locked --manifest-path native/Cargo.toml
+python build.py cli linux-x64
+python build.py native linux-x64
+python build.py gpui linux-x64
+```
+
+prepare.py 校验上游提交，向 CLI 和四个宿主入口加入同一个 registry，再恢复两个工作区锁文件。nsh/ 是可再生成的源码目录。增加模块时在 native/src/lib.rs 注册，在 native/Cargo.toml 添加依赖。依赖变化后，先运行一次 prepare.py，分别对 native、nsh、nsh/crates/gpui 的 Cargo.toml 执行 cargo metadata --format-version 1，保存 native/Cargo.lock 并将后两个 Cargo.lock 分别复制到 locks/desktop.lock 和 locks/gpui.lock。再次运行 prepare.py 前先保存锁文件。升级 NSH 时还需更新标签、提交校验和注册位置，并同步应用版本。
+
+CI 在 CLI 任务中运行 Rust 搜索测试、TSX 打包和无界面搜索测试。宿主任务编译对应二进制。发布前请在目标机器实测窗口、图形驱动、系统依赖和 sidecar。NSH 按 Apache-2.0 发布，FFF 按 MIT 发布，分发时请保留相关许可并核查其余依赖许可。
