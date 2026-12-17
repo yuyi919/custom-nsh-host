@@ -1,0 +1,38 @@
+name: Add Native npm packages to an existing release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  pack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify originals and attach missing npm packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
+          gh release download "$TAG" --dir dist -p 'dschat-native-*.tar.gz' -p SHA256SUMS
+          for archive in dist/dschat-native-*.tar.gz; do
+            (cd dist && awk -v file="${archive#dist/}" '$2==file' SHA256SUMS | sha256sum -c -)
+          done
+          python3 ci/pack_native.py dist "$TAG"
+          gh release view "$TAG" --json assets --jq '.assets[].name' > existing.txt
+          for package in dist/*.tgz; do
+            if ! grep -Fxq "$(basename "$package")" existing.txt; then
+              gh release upload "$TAG" "$package"
+            fi
+          done

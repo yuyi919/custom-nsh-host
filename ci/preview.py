@@ -9,6 +9,8 @@ import sys
 import tempfile
 import zipfile
 
+from pack_native import pack_all
+
 PLATFORMS = {"windows-x64": "windows-2025", "linux-x64": "ubuntu-24.04", "macos-arm64": "macos-15"}
 TARGETS = {
     f"{platform}-{component}": dict(os=runner, platform=platform, component=component)
@@ -111,6 +113,7 @@ def publish():
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         files = [download(items[name], name, directory) for name in names]
+        files.extend(pack_all(directory, tag))
         checksums = directory / "SHA256SUMS"
         with checksums.open("w") as out:
             for path in files:

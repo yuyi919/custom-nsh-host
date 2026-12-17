@@ -80,9 +80,10 @@ class PreviewTests(unittest.TestCase):
             digest = hashlib.sha256(b"test payload").hexdigest()
             self.assertEqual(args[-1].read_text(), f"{digest}  {filename}\n")
         run.side_effect = command
-        with patch.dict(os.environ, SOURCE_RUN="42", SELECTED="windows-x64-native",
+        with patch("preview.pack_all", return_value=[]) as pack, patch.dict(os.environ, SOURCE_RUN="42", SELECTED="windows-x64-native",
                         TAG="v1.0.0-dev.1", SOURCE_SHA="original"):
             preview.publish()
+            pack.assert_called_once()
             self.assertEqual(run.call_count, 2)
             item["digest"] = "bad"
             with self.assertRaises(ValueError):
