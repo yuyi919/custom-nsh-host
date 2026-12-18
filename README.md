@@ -45,7 +45,7 @@ gh workflow run hosts.yml --ref main -f windows_native=true -f windows_gpui=fals
 | Linux | `linux-x64-native` | `linux-x64-gpui` | `linux-x64-cli` |
 | macOS | `macos-arm64-native` | `macos-arm64-gpui` | `macos-arm64-cli` |
 
-`prerelease_tag` 可以指定新标签，如 `v0.0.2-windows.3`，留空生成 `v0.0.0-dev.<本次运行编号>`。已有标签、重复目标或不存在的目标会被拒绝。流程验证每份 Actions 压缩包的 SHA-256，只上传选中的 tar.gz 及对应的 SHA256SUMS，保留现有 Latest。预发布不改 dschat 的版本清单。
+`prerelease_tag` 可以指定新标签，如 `v0.0.2-windows.3`，留空生成 `v0.0.3-dev.<本次运行编号>`。已有标签、重复目标或不存在的目标会被拒绝。流程验证每份 Actions 压缩包的 SHA-256，上传选中的 tar.gz 和 SHA256SUMS。选择 Native 时还会发布对应平台的 npm 包及统一 SDK `nsh-host.tgz`，SDK 会沿用本次未选平台已发布的最近版本，保留现有 Latest。预发布不改 dschat 的版本清单。
 
 例如，构建三项，只发布其中两项。
 
