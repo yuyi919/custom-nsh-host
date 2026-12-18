@@ -9,7 +9,7 @@ import sys
 import tempfile
 import zipfile
 
-from pack_native import pack_all
+from pack_native import pack_release
 
 PLATFORMS = {"windows-x64": "windows-2025", "linux-x64": "ubuntu-24.04", "macos-arm64": "macos-15"}
 TARGETS = {
@@ -72,9 +72,9 @@ def plan(inputs, release):
     tag = inputs.get("prerelease_tag", "").strip()
     chosen = inputs.get("publish_targets", "")
     if inputs.get("prerelease"):
-        tag = tag or "v0.0.0-dev." + os.environ["GITHUB_RUN_ID"]
+        tag = tag or "v0.0.3-dev." + os.environ["GITHUB_RUN_ID"]
         if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+-[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*", tag):
-            raise ValueError("Expected a prerelease tag such as v0.0.2-windows.3")
+            raise ValueError("Expected a prerelease tag such as v0.0.3-windows.3")
         if any(ref["ref"] == f"refs/tags/{tag}" for ref in api(f"git/matching-refs/tags/{tag}")):
             raise ValueError("Tag already exists. Choose a new prerelease tag")
         selected = select(chosen, names)
@@ -113,7 +113,7 @@ def publish():
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         files = [download(items[name], name, directory) for name in names]
-        files.extend(pack_all(directory, tag))
+        files.extend(pack_release(directory, tag))
         checksums = directory / "SHA256SUMS"
         with checksums.open("w") as out:
             for path in files:
@@ -121,6 +121,8 @@ def publish():
                     print(hashlib.file_digest(data, "sha256").hexdigest(), path.name, sep="  ", file=out)
         print(checksums.read_text(), flush=True)
         notes = f"Unsigned preview from https://github.com/{repo}/actions/runs/{run_id}\n\nIncluded: {', '.join(names)}"
+        if (directory / "nsh-host.tgz").exists():
+            notes += f"\n\nSDK source https://github.com/{repo}/tree/{os.environ['GITHUB_SHA']}/sdk"
         subprocess.run(["gh", "release", "create", tag, "--repo", repo, "--target", os.environ["SOURCE_SHA"],
                         "--prerelease", "--latest=false", "--title", f"Custom NSH Host {tag}",
                         "--notes", notes, *files, checksums], check=True)

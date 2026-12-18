@@ -31,13 +31,15 @@ class PreviewTests(unittest.TestCase):
         result = preview.plan(inputs, False)
         self.assertEqual(len(json.loads(result["matrix"])["include"]), 3)
         self.assertEqual(result["selected"], inputs["publish_targets"])
-        self.assertEqual(result["tag"], "v0.0.0-dev.123")
+        self.assertEqual(result["tag"], "v0.0.3-dev.123")
+        manual = preview.plan({**inputs, "prerelease_tag": "v0.0.3-windows.3"}, False)
+        self.assertEqual(manual["tag"], "v0.0.3-windows.3")
         for bad in ("windows-x64-cli", "x", ",", "linux-x64-cli,linux-x64-cli"):
             with self.assertRaises(ValueError):
                 preview.plan({**inputs, "publish_targets": bad}, False)
         with self.assertRaises(ValueError):
             preview.plan(dict(prerelease=True, prerelease_tag="v1.0.0"), False)
-        api.return_value = [{"ref": "refs/tags/v0.0.0-dev.123"}]
+        api.return_value = [{"ref": "refs/tags/v0.0.3-dev.123"}]
         with self.assertRaises(ValueError):
             preview.plan(inputs, False)
 
@@ -80,7 +82,7 @@ class PreviewTests(unittest.TestCase):
             digest = hashlib.sha256(b"test payload").hexdigest()
             self.assertEqual(args[-1].read_text(), f"{digest}  {filename}\n")
         run.side_effect = command
-        with patch("preview.pack_all", return_value=[]) as pack, patch.dict(os.environ, SOURCE_RUN="42", SELECTED="windows-x64-native",
+        with patch("preview.pack_release", return_value=[]) as pack, patch.dict(os.environ, SOURCE_RUN="42", SELECTED="windows-x64-native",
                         TAG="v1.0.0-dev.1", SOURCE_SHA="original"):
             preview.publish()
             pack.assert_called_once()
