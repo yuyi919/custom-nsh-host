@@ -4,7 +4,7 @@
 
 ## 应用使用的 SDK
 
-Baldron OS 的 `upgrade/nsh-0.10.0` 分支在 `3636757` 固定了 [v0.0.3-dev.50211740402](https://github.com/yuyi919/custom-nsh-host/releases/tag/v0.0.3-dev.50211740402) 的 `nsh-host.tgz`。发布流程和 SDK 来自 `306af27`，Windows、Linux x64 Native 复用 [3e49c7b 的构建](https://github.com/yuyi919/custom-nsh-host/actions/runs/50141466731)。该轮未发布 CLI、GPUI 或 macOS 构建。**官方 NSH 0.10.0 CLI 需另行安装**。
+应用实际使用的版本以其 `package.json` 和锁文件为准。[v0.0.3-dev.50217152568](https://github.com/yuyi919/custom-nsh-host/releases/tag/v0.0.3-dev.50217152568) 的 `nsh-host.tgz` 与 Windows、Linux x64 Native 来自[同一轮构建](https://github.com/yuyi919/custom-nsh-host/actions/runs/50217152568)，支持从 `baldron-nsh-native` 导入。该轮未发布 CLI、GPUI 或 macOS 构建。**官方 NSH 0.10.0 CLI 需另行安装**。
 
 安装应用依赖后，在应用仓库根目录运行 `vp run nsh:setup`（SDK 命令为 `pnpm exec nsh-host setup`）。默认本地 Native 路径按 SDK 的 `package.json#nshPlatforms` 下载当前平台包，校验 SHA-256，缓存在 `node_modules/.cache/nsh-host`。应用启动脚本通过 `@yuyi919/nsh-host/runtime` 的 `selectHost()?.environment()` 取得 `NSH_RUNTIME` 并传给 CLI。单独执行 setup 不会修改父 shell。
 

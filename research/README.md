@@ -4,7 +4,9 @@
 
 ## SDK 验证与早期记录
 
-当前接入见 [SDK 说明](../README.md#应用使用的-sdk)。`v0.0.3-dev.50211740402` 配合官方 CLI 0.10.0，Linux x64 的 setup 首次 3.587 秒、复用 0.080 秒，不含安装依赖和启动。Baldron OS 已验证桌面导入和开发启动。[Windows 独立应用](https://github.com/yuyi919/custom-nsh-host/actions/runs/50211909262) 验证 FFF、QuickSearch 和图标，未覆盖完整 Windows 应用、GPUI 或本地 Rust 混用。
+当前接入见 [SDK 说明](../README.md#应用使用的-sdk)。[新版 Windows 实测](https://github.com/yuyi919/custom-nsh-host/actions/runs/50220834158)使用 `v0.0.3-dev.50217152568`，通过 `baldron-nsh-native` 调用 FFF 和 QuickSearch，并验证图标。
+
+早期版本 `v0.0.3-dev.50211740402` 配合官方 CLI 0.10.0，Linux x64 的 setup 首次 3.587 秒、复用 0.080 秒，不含安装依赖和启动。Baldron OS 已验证桌面导入和开发启动。[Windows 独立应用](https://github.com/yuyi919/custom-nsh-host/actions/runs/50211909262) 验证 FFF、QuickSearch 和图标，未覆盖完整 Windows 应用、GPUI 或本地 Rust 混用。
 
 以下是 SDK 发布前的记录，验证范围仅限各行所列提交。
 
