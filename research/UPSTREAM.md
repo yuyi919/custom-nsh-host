@@ -92,7 +92,7 @@ cargo tree --locked --manifest-path native/Cargo.toml --target x86_64-unknown-li
 4. 在真实目标机运行 [build.py](../build.py)。例如 Windows x64 上依次执行 `python build.py cli windows-x64` 和 `python build.py native windows-x64`。按需要替换后端。检查 TSX 导入、Native 窗口、GPUI 窗口、图标可见性、sidecar、打包文件及许可。Linux 上解析 Windows 依赖树只能核对条件依赖，不能验证 Windows 编译。
 5. 对照 [hosts.yml](../.github/workflows/hosts.yml) 选择最低成本的验证。文档改动可在普通工作分支本地检查。只测 Windows Native 时按 [README](../README.md#开发构建) 手动选择一项。原生声明变化时，可通过 build_targets 选择同平台的 CLI 和宿主。参考[手动预发布](../README.md#手动预发布)，用 publish_targets 挑选子集，也能按原运行编号复用产物。推送 v 开头的标签将触发正式发布，不能用作试跑。
 6. SDK 分发前分别记录发布工作流与 Native 构建提交，逐平台核对 SDK 的 nshPlatforms、校验值和模块清单。用官方 CLI 测试 setup 后的裸导入、类型检查和桌面调用。手动配对时核验同提交的定制 CLI 和宿主、SHA256SUMS、平台及后端。当前 SDK 使用公开下载，不读取 `NSH_HOST_TOKEN`。若通过[复合 Action](../action.yml)读取私有发布，需允许消费仓库访问 Action，并通过其 `token` 输入提供具备 Contents 读取权限的凭据。
-7. dschat 再独立核对官方 CLI、Web、GPUI、bytecode、脚本版本和开发文档。若试验定制宿主，在独立分支同时测纯 TSX 应用和有本地 Rust 依赖的应用。发现注册表错配时，SDK 路径先恢复已验证的 SDK 依赖和锁文件，手动配对路径再检查定制 CLI 与宿主是否来自同一提交，保留应用清单和锁文件以便复现。
+7. 在应用仓库独立核对官方 CLI、Web、GPUI、bytecode、脚本版本和开发文档。若试验定制宿主，在独立分支同时测纯 TSX 应用和有本地 Rust 依赖的应用。发现注册表错配时，SDK 路径先恢复已验证的 SDK 依赖和锁文件，手动配对路径再检查定制 CLI 与宿主是否来自同一提交，保留应用清单和锁文件以便复现。
 
 每次升级在调研记录中追加一行，写明上游旧提交与新提交、宿主提交、平台、构建配置、缓存条件、计时边界、测试链接和剩余风险。记录可下载版本时另列标签与资产，避免把分支能力误写成已发布能力。
 

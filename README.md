@@ -1,12 +1,12 @@
-# DSChat 桌面宿主
+# Baldron OS 桌面宿主
 
 本仓固定 [NSH v0.10.0](https://github.com/longbridge/nsh/tree/138a434c038b0d7604eb8eaf82719aeb882629b2) 和 fff-search 0.12.1。[调研与计时](research/README.md) · [上游对照与维护](research/UPSTREAM.md)
 
-## dschat 使用的 SDK
+## 应用使用的 SDK
 
-dschat 的 `upgrade/nsh-0.10.0` 分支在 `3636757` 固定了 [v0.0.3-dev.50211740402](https://github.com/yuyi919/custom-nsh-host/releases/tag/v0.0.3-dev.50211740402) 的 `nsh-host.tgz`。发布流程和 SDK 来自 `306af27`，Windows、Linux x64 Native 复用 [3e49c7b 的构建](https://github.com/yuyi919/custom-nsh-host/actions/runs/50141466731)。该轮未发布 CLI、GPUI 或 macOS 构建。**官方 NSH 0.10.0 CLI 需另行安装**。
+Baldron OS 的 `upgrade/nsh-0.10.0` 分支在 `3636757` 固定了 [v0.0.3-dev.50211740402](https://github.com/yuyi919/custom-nsh-host/releases/tag/v0.0.3-dev.50211740402) 的 `nsh-host.tgz`。发布流程和 SDK 来自 `306af27`，Windows、Linux x64 Native 复用 [3e49c7b 的构建](https://github.com/yuyi919/custom-nsh-host/actions/runs/50141466731)。该轮未发布 CLI、GPUI 或 macOS 构建。**官方 NSH 0.10.0 CLI 需另行安装**。
 
-安装应用依赖后，在 dschat 根目录运行 `vp run nsh:setup`（SDK 命令为 `pnpm exec nsh-host setup`）。默认本地 Native 路径按 SDK 的 `package.json#nshPlatforms` 下载当前平台包，校验 SHA-256，缓存在 `node_modules/.cache/nsh-host`。应用启动脚本通过 `@yuyi919/nsh-host/runtime` 的 `selectHost()?.environment()` 取得 `NSH_RUNTIME` 并传给 CLI。单独执行 setup 不会修改父 shell。
+安装应用依赖后，在应用仓库根目录运行 `vp run nsh:setup`（SDK 命令为 `pnpm exec nsh-host setup`）。默认本地 Native 路径按 SDK 的 `package.json#nshPlatforms` 下载当前平台包，校验 SHA-256，缓存在 `node_modules/.cache/nsh-host`。应用启动脚本通过 `@yuyi919/nsh-host/runtime` 的 `selectHost()?.environment()` 取得 `NSH_RUNTIME` 并传给 CLI。单独执行 setup 不会修改父 shell。
 
 - [build.py](build.py) 调用 Native 的 `--describe-custom-nsh` 导出 `native-modules.json`。[setup](sdk/lib/bindings.mjs) 据此在应用 `node_modules` 写入 `dschat-native` 和 `nsh-icon` 的 JS 桥接入口与类型声明，另将 `icons/lucide.ts` 写为 `nsh-icon-lucide/index.ts`。只有历史版本 `0.0.0-dev.50134851153` 缺清单时可使用内置兼容声明。清理依赖后须重新 setup。
 - 应用可按包名直接导入上述模块。官方 CLI 不会自动从定制宿主生成这些入口。类型检查通过后仍需在对应 Native 实测调用，Windows 才提供 QuickSearch。
@@ -49,7 +49,7 @@ gh workflow run hosts.yml --ref main -f windows_native=true -f windows_gpui=fals
 | Linux | `linux-x64-native` | `linux-x64-gpui` | `linux-x64-cli` |
 | macOS | `macos-arm64-native` | `macos-arm64-gpui` | `macos-arm64-cli` |
 
-`prerelease_tag` 可以指定新标签，如 `v0.0.3-windows.3`，留空生成 `v0.0.3-dev.<本次运行编号>`。已有标签、重复目标或不存在的目标会被拒绝。流程验证每份 Actions 压缩包的 SHA-256，上传选中的 tar.gz 和 SHA256SUMS。选择 Native 时还会发布对应平台的 npm 包及统一 SDK `nsh-host.tgz`，未选平台按发布时间沿用最近有 SHA-256 的平台包（含预发布），找不到则省略。只选 CLI 或 GPUI 不生成 SDK。预发布保留现有 Latest。预发布不改 dschat 的版本清单。
+`prerelease_tag` 可以指定新标签，如 `v0.0.3-windows.3`，留空生成 `v0.0.3-dev.<本次运行编号>`。已有标签、重复目标或不存在的目标会被拒绝。流程验证每份 Actions 压缩包的 SHA-256，上传选中的 tar.gz 和 SHA256SUMS。选择 Native 时还会发布对应平台的 npm 包及统一 SDK `nsh-host.tgz`，未选平台按发布时间沿用最近有 SHA-256 的平台包（含预发布），找不到则省略。只选 CLI 或 GPUI 不生成 SDK。预发布保留现有 Latest。应用仓库的 SDK 依赖需单独更新。
 
 例如，构建三项，只发布其中两项。
 
@@ -59,7 +59,7 @@ gh workflow run hosts.yml --ref main \
   -f prerelease=true -f publish_targets=windows-x64-native,linux-x64-native
 ```
 
-已有成功运行时，以下命令只发布指定目标。将 RUN_ID 替换为原始运行编号，`--ref` 必须与原运行分支一致。合并前在 `experiment/nsh-0.10` 上构建的产物仍需从该分支发布。
+已有成功运行时，以下命令只发布指定目标。将 RUN_ID 替换为原始运行编号，`--ref` 必须与原运行分支一致。若原分支已删除，请从当前分支重新构建。
 
 ```sh
 gh workflow run hosts.yml --ref main \

@@ -1,17 +1,17 @@
 # 自定义宿主调研
 
-目标是让 dschat 开发者修改 TSX 后直接运行。**本地等待超过 30 秒就不适合作为常规开发路径**。首次下载、首次构建、热启动、修改 Rust 后的重链分别计时。CI 构建时间单独记录。维护者请接着读[上游对照与升级步骤](UPSTREAM.md)。
+目标是让 Baldron OS 开发者修改 TSX 后直接运行。**本地等待超过 30 秒就不适合作为常规开发路径**。首次下载、首次构建、热启动、修改 Rust 后的重链分别计时。CI 构建时间单独记录。维护者请接着读[上游对照与升级步骤](UPSTREAM.md)。
 
 ## SDK 验证与早期记录
 
-当前接入见 [SDK 说明](../README.md#dschat-使用的-sdk)。`v0.0.3-dev.50211740402` 配合官方 CLI 0.10.0，Linux x64 的 setup 首次 3.587 秒、复用 0.080 秒，不含安装依赖和启动。dschat 已验证桌面导入和开发启动。[Windows 独立应用](https://github.com/yuyi919/custom-nsh-host/actions/runs/50211909262) 验证 FFF、QuickSearch 和图标，未覆盖完整 Windows dschat、GPUI 或本地 Rust 混用。
+当前接入见 [SDK 说明](../README.md#应用使用的-sdk)。`v0.0.3-dev.50211740402` 配合官方 CLI 0.10.0，Linux x64 的 setup 首次 3.587 秒、复用 0.080 秒，不含安装依赖和启动。Baldron OS 已验证桌面导入和开发启动。[Windows 独立应用](https://github.com/yuyi919/custom-nsh-host/actions/runs/50211909262) 验证 FFF、QuickSearch 和图标，未覆盖完整 Windows 应用、GPUI 或本地 Rust 混用。
 
 以下是 SDK 发布前的记录，验证范围仅限各行所列提交。
 
 | 范围 | 已验证的边界 | 对开发者的影响 |
 | --- | --- | --- |
 | [NSH 0.10.0 九项构建](https://github.com/yuyi919/custom-nsh-host/actions/runs/50023701334) | 298261b 的三平台 CLI、Native、GPUI 经重试完成 | 仅覆盖当时版本，后续新增的图标和搜索不在这轮验证内 |
-| [Windows 早期预览](https://github.com/yuyi919/custom-nsh-host/releases/tag/v0.0.2-windows.1) | 只有 Windows x64 CLI、Native 和校验文件，含 FFF | 不能据此下载 GPUI 或测试 QuickSearch |
+| [Windows 早期预览的源码](https://github.com/yuyi919/custom-nsh-host/commit/298261be96cb334bfdc0f506c84c1efe6e5ce199) | 当时发布 Windows x64 CLI、Native 和校验文件，含 FFF。该预发布已清理 | 不能据此下载 GPUI 或测试 QuickSearch |
 | [图标改动](https://github.com/yuyi919/custom-nsh-host/commit/aa8330f) | 宿主注册 Icon，压缩包携带 Lucide TS 源文件 | 应用需要接入这份 TS 导出，不能假定包名自动解析 |
 | [Windows 搜索改动](https://github.com/yuyi919/custom-nsh-host/commit/6e76005) | Linux 隔离测试验证了匹配和索引复用。[Windows CI](https://github.com/yuyi919/custom-nsh-host/actions/runs/50037804811) 在任务分配前被账户额度或计费问题阻止 | 尚缺该版本的 Windows 实机和构建验证 |
 
@@ -27,7 +27,7 @@ NSH 的编译器需要知道 TSX 可导入的原生模块，实际运行的宿�
 
 ## 计时证据
 
-历史快照仅用于选择路线。Linux x64 的 0.10 无头测试使用 Rust 1.100.1、三个 Cargo jobs，常规探针关闭 dev 调试信息。下表不含安装依赖命令。共享缓存可能已有传递依赖。探针未覆盖完整 dschat 启动。
+历史快照仅用于选择路线。Linux x64 的 0.10 无头测试使用 Rust 1.100.1、三个 Cargo jobs，常规探针关闭 dev 调试信息。下表不含安装依赖命令。共享缓存可能已有传递依赖。探针未覆盖完整桌面启动。
 
 | 环境与操作 | 观察值 | 解释 |
 | --- | ---: | --- |
