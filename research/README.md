@@ -2,7 +2,11 @@
 
 目标是让 dschat 开发者修改 TSX 后直接运行。**本地等待超过 30 秒就不适合作为常规开发路径**。首次下载、首次构建、热启动、修改 Rust 后的重链分别计时。CI 构建时间单独记录。维护者请接着读[上游对照与升级步骤](UPSTREAM.md)。
 
-## 现状与决策
+## SDK 验证与早期记录
+
+当前接入见 [SDK 说明](../README.md#dschat-使用的-sdk)。`v0.0.3-dev.50211740402` 配合官方 CLI 0.10.0，Linux x64 的 setup 首次 3.587 秒、复用 0.080 秒，不含安装依赖和启动。dschat 已验证桌面导入和开发启动。[Windows 独立应用](https://github.com/yuyi919/custom-nsh-host/actions/runs/50211909262) 验证 FFF、QuickSearch 和图标，未覆盖完整 Windows dschat、GPUI 或本地 Rust 混用。
+
+以下是 SDK 发布前的记录，验证范围仅限各行所列提交。
 
 | 范围 | 已验证的边界 | 对开发者的影响 |
 | --- | --- | --- |
@@ -11,16 +15,14 @@
 | [图标改动](https://github.com/yuyi919/custom-nsh-host/commit/aa8330f) | 宿主注册 Icon，压缩包携带 Lucide TS 源文件 | 应用需要接入这份 TS 导出，不能假定包名自动解析 |
 | [Windows 搜索改动](https://github.com/yuyi919/custom-nsh-host/commit/6e76005) | Linux 隔离测试验证了匹配和索引复用。[Windows CI](https://github.com/yuyi919/custom-nsh-host/actions/runs/50037804811) 在任务分配前被账户额度或计费问题阻止 | 尚缺该版本的 Windows 实机和构建验证 |
 
-dschat 正式升级以官方 0.10.0 为基线。自定义宿主继续独立试验，保留重型功能预构建的意图。不要在 dschat 的默认任务里隐式拉取私有宿主、注入本地 FFF 源码或要求开发者先编译整套宿主。
-
 ## 为什么装了图标后 Windows 找不到 FFF
 
-NSH 的编译器需要知道 TSX 可导入的原生模块，实际运行的宿主也必须注册这些模块。把相同版本的编译器和宿主配对，只解决了第一步。
+NSH 的编译器需要知道 TSX 可导入的原生模块，实际运行的宿主也必须注册这些模块。SDK 提供 JS 入口和类型，实际启动的宿主仍决定哪些调用可用。
 
 在 [0.10 的入口选择逻辑](https://github.com/longbridge/nsh/blob/138a434c038b0d7604eb8eaf82719aeb882629b2/crates/nsh-cli/src/main.rs#L1374-L1392) 中，开发时复用可描述官方 nshm 的宿主有 macOS 平台条件。[支持列表](https://github.com/longbridge/nsh/blob/138a434c038b0d7604eb8eaf82719aeb882629b2/crates/nsh-cli/src/runtime_nshm.rs) 还会检查来源、版本和应用自己的 Rust crate。Windows 项目在 nsh.json 中声明 Rust nshm 后可能进入应用专属构建，生成的宿主没有静态注册的 dschat-native。典型提示为 `its host has no dschat-native (it was built for another app)`。单改 PATH 无法给另一个二进制补上注册表。
 
 - **只用官方模块**时，保留官方 CLI 和应用锁文件，接受实际需要的 Rust 构建。升级 NSH 时重新生成字节码。
-- **试验预构建**时，用同一修订的定制 CLI 和宿主，在隔离应用验证 `Fff.search`。图标实验将 `nsh-icon@0.2.5` 注册到二进制，把 `nsh-icon-lucide@0.2.5` 的 `tsx/index.ts` 作为 `icons/lucide.ts` 随包分发。Lucide 的原生注册函数为空。[冒烟样例](../smoke/App.tsx) 使用相对导入，文件由 [build.py](../build.py) 复制。该路径无需再次把两个包声明为应用 Rust 依赖。
+- **手动配对定制二进制**时，用同一修订的定制 CLI 和宿主，在隔离应用验证 `Fff.search`。图标实验将 `nsh-icon@0.2.5` 注册到二进制，把 `nsh-icon-lucide@0.2.5` 的 `tsx/index.ts` 作为 `icons/lucide.ts` 随包分发。Lucide 的原生注册函数为空。[冒烟样例](../smoke/App.tsx) 使用相对导入，文件由 [build.py](../build.py) 复制。该路径无需再次把两个包声明为应用 Rust 依赖。
 - **需要自写 Rust**时，短小的进程外工具可以独立编译，宿主通过子进程传参。它适合粗粒度任务，需要另行约定取消、错误、输入验证与版本兼容。若要求同进程注册，先测生成工作区和宿主的重链代价。不要把可执行文件当成通用动态插件接口。
 
 ## 计时证据
