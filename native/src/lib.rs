@@ -5,7 +5,7 @@ use fff_search::{
 use nsh_core::prelude::*;
 use std::{sync::Mutex, time::Duration};
 
-#[native_module("dschat-native")]
+#[native_module("baldron-nsh-native")]
 fn native(registry: &mut Registry) {
     registry.module::<Fff>();
     #[cfg(all(windows, feature = "quick-search"))]

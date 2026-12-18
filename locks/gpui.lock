@@ -672,6 +672,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "baldron-nsh-native"
+version = "0.1.0"
+dependencies = [
+ "fff-search",
+ "nsh-core",
+ "quick-search",
+ "tokio",
+]
+
+[[package]]
 name = "base16ct"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2049,16 +2059,6 @@ name = "dragonbox_ecma"
 version = "0.1.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd8e701084c37e7ef62d3f9e453b618130cbc0ef3573847785952a3ac3f746bf"
-
-[[package]]
-name = "dschat-native"
-version = "0.1.0"
-dependencies = [
- "fff-search",
- "nsh-core",
- "quick-search",
- "tokio",
-]
 
 [[package]]
 name = "dtoa"
@@ -5706,7 +5706,7 @@ dependencies = [
 name = "nsh-gpui-host"
 version = "0.10.0"
 dependencies = [
- "dschat-native",
+ "baldron-nsh-native",
  "log",
  "nsh-base",
  "nsh-dev",

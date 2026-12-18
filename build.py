@@ -22,7 +22,7 @@ def smoke(binary):
                 (app / src.name).write_bytes(src.read_bytes())
         (app / "Search.test.tsx").write_text(
             'import { expect, test } from "nsh/test";\n'
-            'import { Fff } from "dschat-native";\n'
+            'import { Fff } from "baldron-nsh-native";\n'
             'test("search from TSX", async () => {\n'
             f'  const hits = await Fff.search({json.dumps(str(app))}, "App.tsx");\n'
             '  expect(hits).toContain("App.tsx");\n'
@@ -65,7 +65,7 @@ def main():
             sets = json.loads(description)["sets"]
             exports = {s["specifier"]: {e["name"] for e in s["exports"]} for s in sets}
             required = {"Fff", "QuickSearch"} if system == "windows" else {"Fff"}
-            if not required <= exports["dschat-native"] or "Icon" not in exports["nsh-icon"]:
+            if not required <= exports["baldron-nsh-native"] or "Icon" not in exports["nsh-icon"]:
                 raise ValueError("Incomplete Native registry")
             path = target / "native-modules.json"
             path.write_bytes(description)

@@ -19,7 +19,7 @@
 
 NSH 的编译器需要知道 TSX 可导入的原生模块，实际运行的宿主也必须注册这些模块。SDK 提供 JS 入口和类型，实际启动的宿主仍决定哪些调用可用。
 
-在 [0.10 的入口选择逻辑](https://github.com/longbridge/nsh/blob/138a434c038b0d7604eb8eaf82719aeb882629b2/crates/nsh-cli/src/main.rs#L1374-L1392) 中，开发时复用可描述官方 nshm 的宿主有 macOS 平台条件。[支持列表](https://github.com/longbridge/nsh/blob/138a434c038b0d7604eb8eaf82719aeb882629b2/crates/nsh-cli/src/runtime_nshm.rs) 还会检查来源、版本和应用自己的 Rust crate。Windows 项目在 nsh.json 中声明 Rust nshm 后可能进入应用专属构建，生成的宿主没有静态注册的 dschat-native。典型提示为 `its host has no dschat-native (it was built for another app)`。单改 PATH 无法给另一个二进制补上注册表。
+在 [0.10 的入口选择逻辑](https://github.com/longbridge/nsh/blob/138a434c038b0d7604eb8eaf82719aeb882629b2/crates/nsh-cli/src/main.rs#L1374-L1392) 中，开发时复用可描述官方 nshm 的宿主有 macOS 平台条件。[支持列表](https://github.com/longbridge/nsh/blob/138a434c038b0d7604eb8eaf82719aeb882629b2/crates/nsh-cli/src/runtime_nshm.rs) 还会检查来源、版本和应用自己的 Rust crate。Windows 项目在 nsh.json 中声明 Rust nshm 后可能进入应用专属构建，生成的宿主没有静态注册的 baldron-nsh-native。典型提示为 `its host has no baldron-nsh-native (it was built for another app)`。单改 PATH 无法给另一个二进制补上注册表。
 
 - **只用官方模块**时，保留官方 CLI 和应用锁文件，接受实际需要的 Rust 构建。升级 NSH 时重新生成字节码。
 - **手动配对定制二进制**时，用同一修订的定制 CLI 和宿主，在隔离应用验证 `Fff.search`。图标实验将 `nsh-icon@0.2.5` 注册到二进制，把 `nsh-icon-lucide@0.2.5` 的 `tsx/index.ts` 作为 `icons/lucide.ts` 随包分发。Lucide 的原生注册函数为空。[冒烟样例](../smoke/App.tsx) 使用相对导入，文件由 [build.py](../build.py) 复制。该路径无需再次把两个包声明为应用 Rust 依赖。

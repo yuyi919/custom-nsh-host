@@ -8,7 +8,7 @@ Baldron OS 的 `upgrade/nsh-0.10.0` 分支在 `3636757` 固定了 [v0.0.3-dev.50
 
 安装应用依赖后，在应用仓库根目录运行 `vp run nsh:setup`（SDK 命令为 `pnpm exec nsh-host setup`）。默认本地 Native 路径按 SDK 的 `package.json#nshPlatforms` 下载当前平台包，校验 SHA-256，缓存在 `node_modules/.cache/nsh-host`。应用启动脚本通过 `@yuyi919/nsh-host/runtime` 的 `selectHost()?.environment()` 取得 `NSH_RUNTIME` 并传给 CLI。单独执行 setup 不会修改父 shell。
 
-- [build.py](build.py) 调用 Native 的 `--describe-custom-nsh` 导出 `native-modules.json`。[setup](sdk/lib/bindings.mjs) 据此在应用 `node_modules` 写入 `dschat-native` 和 `nsh-icon` 的 JS 桥接入口与类型声明，另将 `icons/lucide.ts` 写为 `nsh-icon-lucide/index.ts`。只有历史版本 `0.0.0-dev.50134851153` 缺清单时可使用内置兼容声明。清理依赖后须重新 setup。
+- [build.py](build.py) 调用 Native 的 `--describe-custom-nsh` 导出 `native-modules.json`。[setup](sdk/lib/bindings.mjs) 据此在应用 `node_modules` 写入 `baldron-nsh-native` 和 `nsh-icon` 的 JS 桥接入口与类型声明，另将 `icons/lucide.ts` 写为 `nsh-icon-lucide/index.ts`。只有历史版本 `0.0.0-dev.50134851153` 缺清单时可使用内置兼容声明。旧宿主注册名为 `dschat-native` 时，SDK 仍生成 `baldron-nsh-native` 入口并调用旧注册表。清理依赖后须重新 setup。
 - 应用可按包名直接导入上述模块。官方 CLI 不会自动从定制宿主生成这些入口。类型检查通过后仍需在对应 Native 实测调用，Windows 才提供 QuickSearch。
 - [选择逻辑](sdk/lib/runtime.mjs) 遇到显式 `NSH_BIN`、`NSH_BACKEND=cli`、需本地 Rust 构建的应用或依赖锁信息不足时跳过适配。自动下载仅适用于索引内的 Native 平台，CI 需设 `NSH_USE_PREBUILT=1`。显式 `NSH_HOST_DIR` 使用本地布局，跳过下载和入口生成，GPUI 还需目录内有 CLI。
 
@@ -76,7 +76,7 @@ gh workflow run hosts.yml --ref main \
 以下路径适用于同时提供定制 CLI 和对应宿主的版本。[复合 Action](action.yml) 按 `version` 和 `backend` 下载并校验这两份 tar.gz。仅有 Native 的预发布请走上面的 SDK 路径。
 
 ```ts
-import { Fff } from "dschat-native";
+import { Fff } from "baldron-nsh-native";
 
 export async function searchFiles(workspace: string, query: string) {
   return await Fff.search(workspace, query);
@@ -97,7 +97,7 @@ Fff.search 接收可信的绝对工作区目录和模糊查询，返回最多 50
 
 ## 新增模块与类型声明
 
-- 给 `dschat-native` 增加导出时，在 [native/Cargo.toml](native/Cargo.toml) 加入需要的依赖，在 [native/src/lib.rs](native/src/lib.rs) 注册模块。平台条件也会影响该平台生成的类型。
+- 给 `baldron-nsh-native` 增加导出时，在 [native/Cargo.toml](native/Cargo.toml) 加入需要的依赖，在 [native/src/lib.rs](native/src/lib.rs) 注册模块。平台条件也会影响该平台生成的类型。
 - 引入拥有独立注册表的 crate 时，按 [prepare.py](prepare.py) 中的 `nsh-icon` 接入方式同步添加构建依赖和注册表，核对运行时与 `--describe-custom-nsh` 使用的集合一致。额外的 TS 资源要单独打包并提供入口，Lucide 就是一个例子。
 - [describe_host](native/src/lib.rs) 使用 NSH 的 `Description::of` 生成各模块的 `exports` 和 `declarations`。检查 Native 归档内的 `native-modules.json`，然后用发布的 SDK 执行 setup，核对生成的 `index.d.ts`，不要手改生成文件。用 `nsh check` 检查类型，再从桌面 TSX 直接导入并实际调用新接口。
 
@@ -119,9 +119,9 @@ CI 在 CLI 任务中运行 Rust 搜索测试、TSX 打包和无界面搜索测�
 
 ## Windows 按需搜索
 
-Windows 版默认启用 `dschat-native` 的 `quick-search` feature。它使用 [VeloFiles 的只读子集](quick-search/README.md)。其他平台不链接该依赖。该搜索模块不包含索引服务、服务通信、提权、MFT、USN 监听或启动应用的代码路径。即使以管理员身份运行也使用相同路径。
+Windows 版默认启用 `baldron-nsh-native` 的 `quick-search` feature。它使用 [VeloFiles 的只读子集](quick-search/README.md)。其他平台不链接该依赖。该搜索模块不包含索引服务、服务通信、提权、MFT、USN 监听或启动应用的代码路径。即使以管理员身份运行也使用相同路径。
 
-在 Windows 定制 Native 配合 SDK 或配套定制 CLI 时可从 `dschat-native` 导入 `Fff` 和 `QuickSearch`。跨平台应用请将仅限 Windows 的导入放在平台专用入口中。
+在 Windows 定制 Native 配合 SDK 或配套定制 CLI 时可从 `baldron-nsh-native` 导入 `Fff` 和 `QuickSearch`。跨平台应用请将仅限 Windows 的导入放在平台专用入口中。
 
 | 调用 | 行为 |
 | --- | --- |

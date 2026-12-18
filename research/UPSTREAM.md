@@ -98,4 +98,4 @@ cargo tree --locked --manifest-path native/Cargo.toml --target x86_64-unknown-li
 
 ## 长期待办
 
-- [ ] 每次升级 [NSH](https://github.com/longbridge/nsh) 时，复查官方 CLI 能否直接读取第三方预构建宿主的模块描述、类型和图标资源。重点跟踪 `runtime_nshm`、`--describe-nshm`、bundler 的模块解析及 `nsh check`。保留 SDK 的 `setup`，直到 Windows 和 Linux 用官方 CLI 均能直接导入 `dschat-native`、`nsh-icon` 与 `nsh-icon-lucide`，并在不生成本地 Rust 宿主、不写入应用的 `node_modules` 模块入口的情况下通过类型检查和真实桌面调用。验证 Windows 的 QuickSearch 不会在导入时建立索引，确认本地 Rust 依赖仍可独立构建后，再评估是否移除适配代码。
+- [ ] 每次升级 [NSH](https://github.com/longbridge/nsh) 时，复查官方 CLI 能否直接读取第三方预构建宿主的模块描述、类型和图标资源。重点跟踪 `runtime_nshm`、`--describe-nshm`、bundler 的模块解析及 `nsh check`。保留 SDK 的 `setup`，直到 Windows 和 Linux 用官方 CLI 均能直接导入 `baldron-nsh-native`、`nsh-icon` 与 `nsh-icon-lucide`，并在不生成本地 Rust 宿主、不写入应用的 `node_modules` 模块入口的情况下通过类型检查和真实桌面调用。验证 Windows 的 QuickSearch 不会在导入时建立索引，确认本地 Rust 依赖仍可独立构建后，再评估是否移除适配代码。

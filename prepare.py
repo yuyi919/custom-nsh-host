@@ -28,7 +28,7 @@ for name in ["nsh-cli", "nsh-linux-host", "nsh-macos-host", "nsh-windows-host", 
     rel = os.path.relpath("native", crate).replace(os.sep, "/")
     # macOS already has an optional icon dependency and registers it with nshm.
     icon_dep = 'nsh-icon = "=0.2.5"\n'
-    custom_sets = "dschat_native::registry(), nsh_icon::registry()"
+    custom_sets = "baldron_nsh_native::registry(), nsh_icon::registry()"
     registry = custom_sets
     if name == "nsh-macos-host":
         icon_dep = ""
@@ -38,13 +38,19 @@ for name in ["nsh-cli", "nsh-linux-host", "nsh-macos-host", "nsh-windows-host", 
         manifest.write_text(data)
     for path, old, new in [
         (src, "vec![nsh_base::registry()]", "vec![nsh_base::registry(), " + registry + "]"),
-        (manifest, "[dependencies]\n", f'[dependencies]\ndschat-native = {{ path = "{rel}" }}\n{icon_dep}'),
+        (manifest, "[dependencies]\n", f'[dependencies]\nbaldron-nsh-native = {{ path = "{rel}" }}\n{icon_dep}'),
     ]:
         data = path.read_text(encoding="utf-8")
+        # Migrate an existing checkout prepared with the previous crate name.
+        migrated = data.replace("dschat_native::", "baldron_nsh_native::").replace(
+            "dschat-native = { path =", "baldron-nsh-native = { path =")
+        if migrated != data:
+            path.write_text(migrated, encoding="utf-8")
+            data = migrated
         if path == src:
-            data = data.replace("vec![nsh_base::registry(), dschat_native::registry()]", old)
+            data = data.replace("vec![nsh_base::registry(), baldron_nsh_native::registry()]", old)
         elif new not in data:
-            data = data.replace(f'dschat-native = {{ path = "{rel}" }}\n', "")
+            data = data.replace(f'baldron-nsh-native = {{ path = "{rel}" }}\n', "")
         if new in data:
             continue
         if data.count(old) != 1:
@@ -59,7 +65,7 @@ for name in ["nsh-cli", "nsh-linux-host", "nsh-macos-host", "nsh-windows-host", 
             src.write_text(data.replace(marker, marker + """
     if std::env::args().nth(1).as_deref() == Some("--describe-custom-nsh") {
         let sets = [""" + custom_sets + """];
-        println!("{}", dschat_native::describe_host(&sets));
+        println!("{}", baldron_nsh_native::describe_host(&sets));
         return std::process::ExitCode::SUCCESS;
     }"""))
 

@@ -49,17 +49,32 @@ function legacy(dir) {
   ];
 }
 
+function warnStaleBinding(modules) {
+  const dir = join(modules, "dschat-native");
+  if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() ||
+      existsSync(join(dir, "package.json"))) return;
+  const file = join(dir, "index.js");
+  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return;
+  const content = readFileSync(file, "utf8");
+  if (content.startsWith(marker) || content.startsWith(oldMarker))
+    console.warn("Remove stale generated files in " + dir + " and import baldron-nsh-native instead.");
+}
+
 export function installBindings(dir, root = process.cwd()) {
   const modules = join(root, "node_modules");
   const file = join(dir, "native-modules.json");
   const sets = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).sets : legacy(dir);
   if (!sets?.length) throw Error("Empty Native module manifest");
   const lucide = readFileSync(join(dir, "icons/lucide.ts"), "utf8");
+  const imports = [];
   for (const set of sets) {
+    // Published binaries keep their compiled registry key even after the public import changes.
+    const entry = set.specifier === "dschat-native" ? "baldron-nsh-native" : set.specifier;
+    imports.push(entry);
     const names = set.exports.map((item) => item.name);
     if (!names.every((name) => /^[A-Za-z_$][\w$]*$/.test(name)))
       throw Error("Invalid export in " + set.specifier);
-    writeEntry(modules, set.specifier, {
+    writeEntry(modules, entry, {
       "index.js": `import { nativeModule } from "nsh";\nexport const { ${names.join(", ")} } = nativeModule(${JSON.stringify(set.specifier)});\n`,
       "index.d.ts":
         'import type { JSX, ViewProps as ComponentHostProps } from "nsh/types";\n' +
@@ -67,5 +82,6 @@ export function installBindings(dir, root = process.cwd()) {
     });
   }
   writeEntry(modules, "nsh-icon-lucide", { "index.ts": lucide });
-  console.log("NSH imports:", [...sets.map((set) => set.specifier), "nsh-icon-lucide"].join(", "));
+  if (imports.includes("baldron-nsh-native")) warnStaleBinding(modules);
+  console.log("NSH imports:", [...imports, "nsh-icon-lucide"].join(", "));
 }
