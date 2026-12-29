@@ -1,0 +1,158 @@
+# 在 NSH 里使用终端、音频和文件工具
+
+这些接口注册在 `baldron-nsh-native`。先按[启动说明](README.md)选择 Native，检查「宿主信息」。开发分支可在仓库根目录运行 `node playground setup --ci=RUN_ID`，从对应宿主生成 `playground/node_modules/baldron-nsh-native/index.d.ts`。类型声明来自该平台的 `native-modules.json`。切换版本或清理依赖后重新生成，旧版宿主可能只支持其中一部分。
+
+下方示例面向已确认导出的宿主。需要兼容旧版时参考 [Playground](src/native.ts)，用命名空间导入并检查成员。`AudioDeck` 等类要在卸载时调用 `dispose()`，`FileTools` 是提供异步方法的模块。
+
+## 最小授权
+
+按功能在应用 `nsh.json` 的 `capabilities` 中授权。[Playground 配置](nsh.json)供可信桌面开发使用，读取范围和可访问站点较宽。
+
+| 操作 | 应用授权与运行条件 |
+| --- | --- |
+| 显示终端、解析控制序列 | 无需进程授权。处理外部输出时关闭终端剪贴板读写 |
+| 打开本地 Shell | `process.execute` 包含 Windows 的 `cmd.exe` 或 Unix 的 `/bin/sh`。启动后用户可执行本机命令 |
+| 本地音频 | `audio` 和源文件的 `fs.read`。需要可用的系统默认输出设备 |
+| HTTP(S) 直链 | `audio`、`network.http` 允许目标主机、协议和 GET，连接还需通过宿主检查 |
+| 浏览、预览、分析与校验 | 对应目录或文件的 `fs.read`。列出用户常用位置另需 `homeDir` |
+| Git 状态 | 可读取的仓库路径，`process.execute` 含 `git`，系统装有 Git |
+| 导出 | `fs.write` 允许 `${dataDir}/exports`。复制和归档另需读取源文件，校验导出的结果也需要读取权限 |
+
+## Ghostty 终端
+
+`GhosttySession` 可以脱离窗口解析 UTF-8 字节和 VT 序列。把分块数据交给 `writeBytes`，避免把跨块字符分别解码。
+
+```ts
+import { GhosttySession } from "baldron-nsh-native";
+
+export function visibleText(chunks: Uint8Array[]) {
+  const session = new GhosttySession(80, 24, 500);
+  try {
+    for (const chunk of chunks) session.writeBytes(chunk);
+    return session.screenText();
+  } finally {
+    session.dispose();
+  }
+}
+```
+
+[Terminal.tsx](src/Terminal.tsx) 用 `GhosttyTerminal` 绘制窗口。预览模式只写入终端。点击启动后才构造 `new LocalPty(cols, rows)`，把 `onData` 交给 `pty.write`，将 `pty.read()` 的原始字节交给组件引用的 `writeRaw`。网格变化时同步 `resize`。组件的 `clipboardRead` 和 `clipboardWrite` 均关闭。
+
+- 尺寸为 1–1000 列、1–500 行。单次输入最多 16 KiB，队列满时调用报错。单次读取最多 32 KiB，空数组表示当前没有待取数据。
+- 子进程自然退出后继续排空尾部。检查 `isAlive()` 和 `isDrained()`，在进程退出后最多为尾部等 2 秒。切换标签或手动结束时释放 PTY。
+- 显示使用 NSH Canvas 和 richerfu 的 Ghostty 组件，PTY 由宿主管理。选型见 [ADR 1](../backlog/decisions/decision-1%20-%20保留-NSH-0.10-并按组件集成-Ghostty.md)。
+
+## AudioDeck
+
+在用户发起播放时调用 `playFile`、`streamFile` 或 `playUrl`。三者都会替换当前音源。命令可能同步失败，解码或网络错误也可能稍后出现在 `status().error`。在 UI 定时器中读取状态即可，循环和切换由宿主的采样时钟驱动。
+
+```ts
+import { AudioDeck } from "baldron-nsh-native";
+
+export function playLocalPair(first: string, next: string) {
+  const deck = new AudioDeck();
+  try {
+    deck.setVolume(0.6);
+    deck.setCrossfade(1.5);
+    deck.playFile(first);
+    let queued = false;
+    return {
+      deck,
+      poll() {
+        const status = deck.status();
+        if (status.seekable && !queued) {
+          queued = true;
+          deck.queueFile(next);
+        }
+        return status;
+      },
+    };
+  } catch (error) {
+    deck.dispose();
+    throw error;
+  }
+}
+```
+
+调用方在页面的状态定时器中调用返回对象的 `poll()`，并捕获预载请求的同步错误。`playFile` 返回时解码可能还在进行，首次读到 `seekable` 后才能调用 `queueFile`。页面关闭时执行 `deck.dispose()`。播放中可用 `pause()`、`resume()` 或 `stop()`。`stop()` 取消当前及预载解码、释放输出，实例可以重新使用。已结束的完整本地素材可用 `resume()` 重播，顺序音源需重新打开。
+
+| 入口 | 使用场景 | 限制 |
+| --- | --- | --- |
+| `playFile(path)` | 完整解码后播放，适合定位、循环和预载 | 每首上限 256 MiB 双声道 f32 PCM。48 kHz 约 11 分 39 秒。同时持有两首时 PCM 合计可达 512 MiB |
+| `streamFile(path)` | 本地较长录音，按需解码 | 不支持定位、循环和预载 |
+| `playUrl(url)` | HTTP 或 HTTPS 直链，响应未结束即可播放 | 仅顺序读取。拒绝嵌入凭据和重定向。未提供 HLS、DASH、DRM、在线 MP4 和自动重连 |
+
+本地覆盖 PCM WAV、MP3、FLAC、Ogg Vorbis、ADTS AAC 和 AAC M4A。Ogg Opus 未启用。在线需使用可顺序解析的音频流，在本机用 HTTP 分块传输测试 WAV、MP3、FLAC、ADTS AAC 和 Ogg Vorbis，另用 HTTPS 测试 WAV。压缩流使用无扩展名的地址，在收到最后四分之一数据前已开始解码。DNS、连接、接收响应及单次网络读写各有 5 秒超时。解码工作线程全进程最多 6 个，停止后的在途读取可能等到返回或超时才释放名额。
+
+### 观察播放进度
+
+- `state` 包含 `stopped`、`loading`、`buffering`、`playing`、`paused`、`ended` 和 `error`。`position` 和 `duration` 的单位为秒。顺序播放时长未知，`streaming` 为真。以 `seekable` 判断本地素材是否就绪。
+- `rate` 是设备采样率，`peak` 为上次读取后的混音峰值。`trackId` 随新曲目接管而变化。预载状态 `queueState` 可为 `empty`、`loading`、`ready`、`fading` 或 `error`，独立的 `queueError` 不打断当前曲目。
+- `buffered` 是顺序解码队列的秒数，上限 3 秒，起播和重新缓冲的目标为 0.2 秒，短尾可提前排空。`outputBuffered` 是已混音、未交给设备回调的秒数。目标为三块加 10 毫秒，限制在 20–500 毫秒。系统声卡另有缓冲。调参和时间显示以渲染进度为准，听到变化会稍晚。
+
+### 循环与交叉渐隐
+
+1. `seekable` 为真时，`loopAll()` 循环整曲，`setLoop(a, b)` 循环左闭右开的秒数区间。边界按设备帧取整，至少相差一帧。当前位置在区间外时回到 A。`loopCount` 记录回绕次数。`clearLoop()` 退出循环，`seek(seconds)` 定位到区间外也会退出循环。
+2. 在当前素材完整解码后，`queueFile(path)` 预载下一首本地素材，`clearQueue()` 移除。`setCrossfade(seconds)` 接受 0–30 秒，默认 2 秒。预载就绪后，非循环曲目在尾部自动交接。循环期间手动 `transition()` 会结束循环并开始切换。
+3. 重叠长度取设置时长、当前剩余帧和下一首可用帧的最小值。以等功率曲线混合，0 帧直接拼接，1 帧使用新曲目。`transitioning` 时可暂停、继续、调音量与效果，等 `transitioning` 变回 `false` 再编辑区间、定位或替换预载。接管时 `trackId` 变化、`queueState` 变为 `empty`，`fadeProgress` 会复位为 0。不要等待进度等于 1，直接拼接也可能没有中间状态。
+
+连续性保证针对已就绪的解码帧。文件首尾自带静音、编码器补帧、波形不连续、预载过晚和输出设备欠载仍会影响听感。测试素材中两秒的 MP3、FLAC、Vorbis 在 48 kHz 输出 96,000 帧，AAC 和 M4A 输出 98,082 帧。需要精确对齐时可用 PCM WAV 或指定 A–B 边界。见 [ADR 2](../backlog/decisions/decision-2%20-%20音频由同一个输出时钟驱动本地和网络播放.md) 和 [ADR 4](../backlog/decisions/decision-4%20-%20按解码采样帧执行循环和双轨等功率切换.md)。
+
+### 混音台
+
+`setMix` 一次提交六个字段，作用于两路音源合并后的立体声。顺序音源也能使用效果。`resetMix()` 恢复下表参数并清空延迟，保留 `setVolume` 设置的总音量（0–1，初始为 0.65）。最终输出限幅。
+
+```ts
+import type { AudioDeck } from "baldron-nsh-native";
+
+export function addSpace(deck: AudioDeck) {
+  deck.setMix({ ...deck.status().mix, width: 1.35, delayMs: 270, feedback: 0.42, wet: 0.32 });
+}
+```
+
+| 参数 | 范围 | 默认值 |
+| --- | --- | --- |
+| `pan` | −1 最左至 1 最右 | 0 |
+| `width` | 0 单声道至 2 加宽 | 1 |
+| `cutoff` | 0 旁路，或 20–20000 Hz。计算时至多为采样率的 49% | 0 |
+| `delayMs` | 左右声道交替反馈的延迟，1–1000 毫秒 | 240 |
+| `feedback` | 0–0.9 | 0.35 |
+| `wet` | 附加回声量 0–1 | 0 |
+
+## FileTools
+
+使用已授权的绝对路径或 NSH 路径锚点。目录、Git 与文件处理都在后台按需执行，最多同时接收 6 个任务。界面切换后会忽略过时结果，已经提交的写入仍可能完成。
+
+```ts
+import { FileTools } from "baldron-nsh-native";
+
+export async function inspectFolder(root: string) {
+  const page = await FileTools.list(root, 0);
+  const report = await FileTools.analyze(root, 10000);
+  return { names: page.entries.map((file) => file.name), bytes: report.bytes,
+    partial: page.entries.length < page.total || page.truncated || page.skipped > 0 ||
+      report.truncated || report.skipped > 0 };
+}
+```
+
+示例只读取第一页。需要更多名字时，按 60 递增 `offset`，直至达到 `total`。`truncated` 表示超过枚举上限，和是否还有下一页分别判断。目录在翻页过程中可能变化。
+
+| 入口 | 行为与资源边界 |
+| --- | --- |
+| `places()`、`list(path, offset)` | 返回可访问的系统位置。每页 60 项，目录在前，按 ASCII 数字段自然排序。最多处理枚举到的前 20,000 项。`total` 来自本次枚举，`modified` 为 Unix 秒。`icon` 提供类型，界面绘制 Lucide 图标 |
+| `gitStatus(path)` | 系统 Git 的只读状态。`available`、`found` 区分未安装与未发现仓库。返回根目录、分支、提交、暂存、工作区、冲突和未跟踪信息。最多显示 200 项，每条 Git 命令上限 8 秒和 2 MiB 输出。不展开本地 include 或运行外部清理过滤器 |
+| `analyze(path, limit)` | 限制 1–50,000 个条目，最深递归 64 层。跳过符号链接和不可读项。按文件名累计逻辑字节，硬链接可能重复计数。列出 12 个最大扩展名组、其余汇总和 8 个最大文件。检查 `skipped`、`truncated` 和 `elapsedMs` |
+| `preview(path)` | 读取有界前缀或生成首帧缩略图。检查 `kind`、`format` 和 `truncated` |
+| `sha256(path)`、`verifySha256(path, expected)` | 最大 1 GiB。前者返回小写十六进制字符串，后者接收 64 位十六进制并返回匹配结果 |
+| `createFolder(name)`、`copyFile(path, name)`、`archive(paths, name)` | 仅在应用数据的 `exports` 下创建新名称。复制上限 32 MiB。ZIP 扁平写入 1–64 份普通文件，合计不超过 32 MiB，不能有同名成员。返回结果路径 |
+| `verifyArchive(path)` | 核对单卷 ZIP 头部、成员大小和 CRC，返回已校验的文件数，不解压到磁盘。输入与解压总量分别最多 64 MiB，索引最多 2 MiB、4096 项。拒绝重叠、加密、符号链接等不支持的成员 |
+
+导出不覆盖、不删除。系统写入中断时，新文件可能不完整，重试需另选名称。预览与归档都不会执行文件内容。使用范围见 [ADR 3](../backlog/decisions/decision-3%20-%20按最小文件能力独立实现-VeloFiles-参考功能.md)。
+
+### 预览格式
+
+- UTF-8 文本最多 32 KiB，在字符边界截断。完整 JSON 校验后保留原文。CSV 和 TSV 最多 20 行、8 列，每格 64 个字符。
+- PNG、JPEG、GIF、WebP 生成 PNG 缩略图，最大 420 × 248，按 EXIF 方向调整。输入最多 16 MiB，单边不超过 8192 像素，总计不超过 1600 万像素，解码数据限制为 96 MiB。
+- ZIP、DOCX、PPTX、XLSX、EPUB、ODT、ODS 最多展示 24 条索引。OBJ 统计前缀中的顶点和面。此处不排版文档、不渲染三维模型。
+
+完整调用见 [Workbench.tsx](src/Workbench.tsx) 和 [FileViews.tsx](src/FileViews.tsx)。更新上游和复现集成检查时参照[维护说明](../research/UPSTREAM.md)。

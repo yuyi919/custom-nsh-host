@@ -1,6 +1,6 @@
 # 终端、音频与文件能力的上游核对
 
-2026-12-29 UTC，TASK-5。宿主基线为 [主分支 ab80ef1](https://github.com/yuyi919/custom-nsh-host/commit/ab80ef1514bedbe9f6294c4f5487ffdee0dbd628) 和 [Playground b49c80c](https://github.com/yuyi919/custom-nsh-host/commit/b49c80cbed788f15d983bbd1fd3564d3659f50a0)。以下是实现前的源码快照，实际可用性还需核对所选宿主的 `native-modules.json`、测试和发布包。
+2026-12-29 UTC，TASK-5。宿主基线为 [主分支 ab80ef1](https://github.com/yuyi919/custom-nsh-host/commit/ab80ef1514bedbe9f6294c4f5487ffdee0dbd628) 和 [Playground b49c80c](https://github.com/yuyi919/custom-nsh-host/commit/b49c80cbed788f15d983bbd1fd3564d3659f50a0)。下表是实现前的源码快照。实际接口、资源上限与运行示例见 [Native 使用说明](../playground/NATIVE.md)。判断某个版本能否使用还要核对该平台的 `native-modules.json`、测试和发布包。
 
 ## 从历史基线到本轮快照
 
@@ -20,6 +20,23 @@
 - **TASK-9 · 文件工具**。以 Git 插件的仓库发现与状态、`ext/os-shell` 的位置与排序、`ext/disk-tree` 的统计、`ext/explorer-fs` 的文件和归档流程、`ext/file-preview` 和官方预览插件的格式分派作参考。保留独立、按需、有限额的绑定，写入只创建新文件。见 [ADR 3](../backlog/decisions/decision-3%20-%20按最小文件能力独立实现-VeloFiles-参考功能.md)。
 
 本仓 [QuickSearch](../quick-search/README.md) 的基线继续使用原提交。上游 `apps.rs` 现以虚拟工具和启动辅助为主，`matcher.rs` 有匹配条件重写，`pinyin_util.rs` 与基线相同。整目录覆盖会丢失现有快捷方式枚举行为，还会引入不需要的服务和全盘索引。
+
+## 本轮实现和验收
+
+| 范围 | 对照实现 | 可复现的验证 |
+| --- | --- | --- |
+| TASK-6 | [终端](../native/src/terminal.rs) 和 [交互页](../playground/src/Terminal.tsx) | 分块中文与转义序列、Windows ConPTY 初始化、实际 Shell 回显和退出、背压与会话释放 |
+| TASK-7 | [数据源](../native/src/audio/source.rs) 与 [解码](../native/src/audio/decode.rs) | 本机 HTTP 分块、未结束响应、受信与不受信的本地 HTTPS、异常中断、停止换源、6 种文件格式和设备不可用 |
+| TASK-8 | [逐帧混音](../native/src/audio/mixer.rs)、[输出队列](../native/src/audio/device.rs) 与 [ADR 4](../backlog/decisions/decision-4%20-%20按解码采样帧执行循环和双轨等功率切换.md) | 离线逐帧回绕与短曲交接。Linux 用独立虚拟声卡回录检查相位、幅度与总帧数。原生测试覆盖预载失败，操作页验证暂停期间切换和调参 |
+| TASK-9 | [FileTools](../native/src/files) 和 [文件工具页](../playground/src/Workbench.tsx) | 已授权路径、自然排序、仓库发现、扫描上限、缩略图加载、创建冲突、SHA-256 比对和 ZIP 的头部、内容与 CRC |
+
+[Windows 和 Linux 首次打包文件工具的运行](https://github.com/yuyi919/custom-nsh-host/actions/runs/52591600581)在两个 Native 上各通过 8 项窗口用例。该版本的 `AudioDeck` 只提供基础播放。[加入连续播放与混音的运行](https://github.com/yuyi919/custom-nsh-host/actions/runs/52597217412)中，Linux Native 通过了 64 项原生测试与 9 项窗口用例。各自的覆盖范围以日志和实际导出为准。
+
+### 回录如何排除误判
+
+[虚拟设备](../ci/virtual_audio.py)使用独立的 48 kHz 双声道 PulseAudio 空输出，关闭回卷，防止录音端重写起始帧。测试等待监视端真正写入数据，结束时等到尾部静音。双声道测试信号相差四分之一周期，两路不会同时过零。用 [monitor_loop_and_crossfade](../native/src/audio/tests.rs) 对每一帧检查左右相位与幅度。两份素材各 48,000 帧，前 4,800 帧回绕 5 次，结尾重叠 4,800 帧，应收到 115,200 帧。实际回绕次数取自时钟，调度较晚时按次数换算总量。
+
+Linux 测试环境曾出现接近 100 毫秒的调度停顿。默认 ALSA 经 PulseAudio 的回调约 10.7 毫秒，出现过队列耗空和设备欠载。系统 `pacat` 在 50 毫秒延迟下也曾回录到多余静音。现在 Linux 优先请求 80 毫秒周期，驱动协商后的实际块大小用于预填。队列耗空后重新预填。上述 Linux 打包运行收到 115,200 帧，静音帧为 0。另一次对整个 Playground 的信号检测只确认有声音输出。波形边界、设备传输延迟和物理听感仍应在目标机器复核。
 
 ## 下一次如何复查
 
@@ -54,4 +71,4 @@ cargo test --manifest-path native/Cargo.toml --locked
 
 本轮独立依赖解析在 Linux x64、Windows x64 MSVC 和 macOS ARM64 均得到相同的直接依赖。关闭默认特性的 nsh-ghostty 0.10.0 使用 ghostty-vt 0.9.0+ghostty-vt.1.0.1、本仓两份 NSH 0.10.0 源码、serde_json 与 unicode-width。portable-pty 0.9.0 由宿主直接选择。这里是三种目标的 Cargo 解析结果，窗口验收按各功能任务另记。
 
-独立审查要求保留以下检查。终端对照 NSH 子进程的环境变量白名单。网络启用单次读取超时，重定向必须逐跳验证或拒绝。Symphonia 启用 `enable_gapless` 时不再手动重复裁剪已经处理的 MP3 和 Vorbis 样本。不可定位的 MP4 流需要可先读取初始化信息，常见前提是 `moov` 位于 `mdat` 之前。
+独立审查要求保留以下检查。终端对照 NSH 子进程的环境变量白名单。网络启用单次读取超时，重定向必须逐跳验证或拒绝。Symphonia 启用 `enable_gapless` 时不再手动重复裁剪已经处理的 MP3 和 Vorbis 样本。在线流不注册 ISO MP4 读取器，避免长时间保留分片索引。M4A 仅验证本地读取。

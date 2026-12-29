@@ -6,11 +6,15 @@
 
 在 Windows x64 或 Linux x64 桌面上安装 Node.js 22、npm 和 [NSH CLI 0.10.0](https://github.com/longbridge/nsh/releases/tag/v0.10.0)。用 `nsh --version` 核对版本。以下命令在仓库根目录运行。
 
-**体验主分支的 Wasm 和搜索**，先确认 [GitHub CLI](https://cli.github.com/) 已登录且有 Actions 读取权限。
+Linux CI 使用 Ubuntu 24.04 x64。本次产物需要 glibc 2.35 及以上、GTK4 和 ALSA 运行库。Ubuntu 24.04 对应 `libgtk-4-1` 和 `libasound2t64`。启动需要这些共享库，播放才需要实际输出设备。处理中文请安装相应字体。Git 状态依赖系统 Git。
+
+**使用本仓库的 CI 构建**，先确认 [GitHub CLI](https://cli.github.com/) 已登录且有 Actions 读取权限。
 
 ```sh
-node playground --ci
+node playground --ci=RUN_ID
 ```
+
+把 `RUN_ID` 换成[一次构建](https://github.com/yuyi919/custom-nsh-host/actions/workflows/hosts.yml)的数字编号。试用分支上的终端、音频和文件工具，选同一分支已上传 Native 的运行。只需跟随主分支时用 `node playground --ci`。启动后在「宿主信息」核对来源和导出。
 
 **只用已发布的预构建**，无需登录 GitHub。
 
@@ -18,7 +22,7 @@ node playground --ci
 node playground
 ```
 
-默认版本由 [package-lock.json](package-lock.json) 固定。首次启动自动安装 SDK、按平台下载 Native 并校验。当前的 `0.0.3-dev.50217152568` 可用图标和搜索，缺少 `WasmInstance`，Wasm 标签会显示切换说明。
+默认版本由 [package-lock.json](package-lock.json) 固定。首次启动自动安装 SDK、按平台下载 Native 并校验。当前的 `0.0.3-dev.50217152568` 可用图标和搜索，缺少 Wasm、Ghostty、AudioDeck 和 FileTools。对应页面会提示切换宿主。
 
 ![在 Linux Native 运行的图标工坊，可搜索 Lucide 图标、修改尺寸、线宽和颜色并复制 TSX](preview.png)
 
@@ -31,19 +35,38 @@ node playground
 | Wasm 实验 | 选地址 0x07，调用两次 inc。再写入 255，调用 inc。运行 GC 探针 | 内存从 40 增至 42，255 回绕为 0。GC 探针通过结构体和函数引用返回输入的 i32 |
 | Ghostty 终端 | 先在预览模式输入中文，读取屏幕、重置。点「启动本地 Shell」再输入 `echo hello` | 原生组件解析控制序列。Shell 使用 Windows 的 cmd.exe 或 Unix 的 /bin/sh，结束会话或切走标签时关闭 PTY |
 | 音频播放 | 点「测试音 A」，暂停、定位、继续、调音量，切换「测试音 B」 | 看输出峰值和输出时钟。停止或切走标签会释放设备 |
+| 文件工具 | 点「示例目录」预览图像或表格，选「项目目录」查看 Git 状态、空间分析 | 按需读取目录和元数据，也能计算摘要、导出新文件、验证 ZIP |
 | 宿主信息 | 查看构建来源、注册表和功能状态，复制诊断 | 可以核实本次真正选中的宿主。诊断不会包含搜索内容和工作区路径 |
 
 Windows 构建提供 QuickSearch 时，文件搜索会多出两个选项。用「拼音增强」在示例目录搜索 `zwcs` 可找到 `中文测试.txt`。选择「Windows 应用」后，首次提交非空关键词才会枚举快捷方式。不会启动应用、安装索引服务或请求提权。
 
 终端页需要包含 `GhosttyTerminal` 的 Native 构建。预览不执行命令。Playground 的 `process.execute` 显式允许启动系统 Shell，启动后输入的内容具有本地用户的执行权限，请只运行可信命令。自有应用若只需显示终端，可单独使用 `GhosttySession` 或 `GhosttyTerminal`，不必授予 Shell 权限。
 
+![Ghostty 原生终端的中文、颜色与光标预览](images/terminal.png)
+
 ### 播放文件和直链
 
 需要在「宿主信息」看到 `AudioDeck`。两份测试音由启动器在本地生成，未点击播放前不会打开设备。可拖入音频文件或粘贴绝对路径，再点「载入播放」。本地支持 MP3、FLAC、PCM WAV、Ogg Vorbis、ADTS AAC 和 AAC M4A。完整解码后可定位，每首限制 256 MiB 双声道 f32 PCM，48 kHz 下约 11 分 39 秒。较长录音可切换为「顺序播放」。
 
-在「在线流媒体」输入 HTTP(S) 音频直链。播放时按需读取，待播 PCM 最多 3 秒，另有协议、容器与解码器工作内存。顺序播放和网络流没有定位功能，未知时长显示为 `–:––`。使用直链，重定向、HLS、DASH、在线 MP4 和 DRM 不在支持范围。卡住的网络读取设有 5 秒超时，停止和切换立即丢弃旧音源，遇到错误可重新载入。
+在「在线流媒体」输入 HTTP(S) 音频直链。播放时按需读取，解码队列最多 3 秒，设备回调前的输出队列最多 0.5 秒。协议、容器、解码器和系统声卡另有缓冲。顺序播放和网络流没有定位功能，未知时长显示为 `–:––`。使用直链，重定向、HLS、DASH、在线 MP4 和 DRM 不在支持范围。卡住的网络读取设有 5 秒超时，停止和切换立即丢弃旧音源，遇到错误可重新载入。
 
-Playground 为本地开发明确允许音频、读取本地文件、对任意站点的 HTTP(S) GET 和启动 Shell。只在可信工作区运行。自有应用可按实际需要缩小 `fs.read`、`network.http` 和 `process.execute`。运行 `node playground test --ci=RUN_ID --filter=AudioDeck` 时，启动器只给该项测试开一个临时本机流，不需要对外访问音乐站点。设 `PLAYGROUND_REQUIRE_AUDIO=1` 使无输出端点也算作测试失败。
+### 试听循环、切换与效果
+
+1. 点「测试音 A」，打开「循环与切换」。使用默认的 2 到 4 秒区间，点「循环 A–B」，观察回绕次数。也可以用「取当前」定位边界或选「整曲循环」。
+2. 点「预载 B」，等到「下一首已就绪」。调节重叠时长后点「立即切换」，或者先「退出循环」等待自动衔接。设为 0 秒可听到直接拼接的效果。
+3. 进入「混音台」切换「柔和」「空间」预设，调节声像、宽度、低通、延迟、反馈和效果量。此处也适用于长文件和在线流。切换三个播放面板会保留播放，离开「音频播放」会释放设备。
+
+![混音台的双声道效果和六个参数](images/mixer.png)
+
+### 查看文件与导出
+
+在「文件工具」选择「示例目录」或输入任意有读取权限的本机目录。选中文件后点「预览」或「SHA-256」。输入预期摘要可比对。点「导出」后给副本、目录或 ZIP 起一个新名字，结果位于应用数据的 `exports` 子目录。可以打开「导出目录」再验证 ZIP。重名时保留原文件。预览 Office 文件显示 ZIP 目录，OBJ 显示顶点和面的统计。
+
+「Git 状态」依赖系统 Git，在子目录运行时显示仓库根和变更。未安装 Git 仍可使用文件功能。「空间分析」按文件逻辑长度统计，遇到链接、不可读项或扫描上限会报告跳过和截断。
+
+### 本地权限
+
+[示例配置](nsh.json)允许音频、剪贴板、系统位置、全盘读取、写入 `${dataDir}/exports`、对任意站点的 HTTP(S) GET，以及运行系统 Shell 和 Git。只在可信环境使用。Shell 中的命令具有当前用户权限。接入自有应用时按[模块说明](NATIVE.md)缩小授权。
 
 ### 试用 MoonBit 解析器
 
@@ -83,6 +106,8 @@ node --test playground/ci.test.mjs
 ```
 
 四个子命令依次用于只生成绑定、检查类型、在真实桌面窗口运行交互测试、生成本地应用包。都可去掉 `--ci` 或加 `--moonbit`。测试需要图形会话，Linux 无头环境可用 Xvfb。Windows 用例会主动搜索一次 Command Prompt，确认仅在提交查询后加载应用列表，全程不启动任何匹配项。最后一项只测试产物选择和校验，无需桌面。应用包包含示例目录的本机路径，仅用于开发。
+
+音频窗口测试通过本机临时 HTTP 服务验证响应结束前已播放。可单独运行 `node playground test --ci=RUN_ID --filter=AudioDeck` 或 `--filter=AudioStudio`。设 `PLAYGROUND_REQUIRE_AUDIO=1` 会将缺少输出设备视为失败。设 `PLAYGROUND_REQUIRE_GIT=1` 会要求 Git 能识别当前仓库。旧宿主会验证缺失时的提示。缺少文件导出或全部音频能力时，对应的进阶测试会报告跳过。仅有基础播放的版本还会验证混音和切换面板隐藏。
 
 增加新演示时，在 [src](src) 编写页面，向 [App.tsx](App.tsx) 添加标签和页面分支，在 [Playground.test.tsx](Playground.test.tsx) 补一条可操作的检查。可选能力参照 [native.ts](src/native.ts) 检查后再调用，保留旧宿主和其他平台的可用页面。
 

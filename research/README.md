@@ -48,9 +48,9 @@ NSH 的编译器需要知道 TSX 可导入的原生模块，实际运行的宿�
 
 记录新结果时保留提交、平台、目标、工具链、profile、缓存目录是否为空、是否含下载与并发等待。分别从任务开始计到首个成功断言，记录无改动、改 TSX、改已有 Rust 函数、添加 crate 四种场景。FFF 首次扫描本身也有 30 秒超时，和本地开发等待目标分开统计。
 
-## 模块取舍
+## 历史依赖规模和选型
 
-下表按 Windows x64 的 Cargo 普通和构建依赖统计，包含根包，按包名和版本去重。各模块独立解析，数字不能相加，也不等于增量编译秒数。复查命令和提交见[上游说明](UPSTREAM.md)。
+[当前接口](../playground/NATIVE.md)用 `FileTools` 实现 Git、系统位置、空间分析、导出与预览。以下为 VeloFiles 旧快照的依赖统计，Git 功能后续已迁至插件。下表按 Windows x64 的 Cargo 普通和构建依赖统计，包含根包，按包名和版本去重。各模块独立解析，数字不能相加，也不等于增量编译秒数。复查命令和提交见[上游说明](UPSTREAM.md)。
 
 | VeloFiles 模块 | 包数 | 适合绑定的能力 | 接入条件 |
 | --- | ---: | --- | --- |
@@ -71,17 +71,19 @@ NSH 的编译器需要知道 TSX 可导入的原生模块，实际运行的宿�
 
 ### 两个同名的 nsh-ghostty
 
+本轮对照见[上游快照](NATIVE-MODULES.md)。两个项目均已适配 NSH 0.10。本仓使用 richerfu 的 `nsh-ghostty 0.10.0`，关闭默认特性，单独接入 `LocalPty`。下表保留早期 NSH 0.7 快照的包数。
+
 | 实现 | 包数 | 适用方向 |
 | --- | ---: | --- |
 | minifish-org | 212 | 面向 Herdrlet 的 Rust 绑定，固定 nsh-core 和 nsh-base 0.7.0，适合研究字节流、终端状态和剪贴板策略 |
 | richerfu | 默认 277，关闭默认特性 211 | TSX 与原生组件，默认 gpu 引入 wgpu、字体和窗口依赖。pty 需单独开启。优先试无默认特性的移植，再决定 GPU 与 PTY |
 
-两者均依赖 ghostty-vt 0.9 系列和 NSH 0.7 系列。先对照 NSH 自带 term 能力，再验证 0.10 API 迁移、libghostty-vt 获取、Zig 与平台工具链。不能把两个同名 crate 直接并入当前注册表。本轮只比较依赖树，未完成 Windows 终端构建。
+当时只比较了依赖树。窗口行为和 PTY 收尾由 [Playground 测试](../playground/Playground.test.tsx)与[终端原生测试](../native/src/terminal.rs)覆盖。
 
 ### 音频与存储
 
 [Haiku 的播放实现](https://github.com/zsakvo/haiku/tree/2614c26c205f6ec45007bfa0fd05b1d7ee903c72/native/crates/haiku-audio/src) 用 Symphonia 解码，rodio 0.20.1 关闭默认解码器，通过 CPAL 输出。参考其职责划分，独立实现播放、暂停、跳转、停止和设备错误处理。Haiku 仓库含 GPLv3 许可，采用代码前先审查许可。
 
-Linux 独立探针固定 Symphonia 0.5.5，关闭默认特性，只开 aac、isomp4、mp3、flac、ogg、vorbis。调用 get_probe 的构建耗时为 dev 6.17 秒、release 12.54 秒。未测设备输出、播放、宿主重链或 Windows 构建。Ogg 是容器，该组合不提供 Opus 解码。若需要低层设备控制，再比较直接使用 CPAL 的维护成本。
+早期 Linux 独立探针固定 Symphonia 0.5.5，关闭默认特性，只开 aac、isomp4、mp3、flac、ogg、vorbis。调用 get_probe 的构建耗时为 dev 6.17 秒、release 12.54 秒。未测设备输出、播放、宿主重链或 Windows 构建。Ogg 是容器，该组合不提供 Opus 解码。后续的 [AudioDeck](../native/src/audio/mod.rs) 直接使用 CPAL 0.18.2，并为 Symphonia 增加 WAV 和 PCM。解码探针不含这些集成工作。
 
 SQLite、独立 notify 监听仍是候选项。先核对现有数据层与 FFF 监听覆盖范围，再决定是否新增绑定。本文列出的候选模块均不代表已发布能力。

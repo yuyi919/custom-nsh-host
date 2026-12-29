@@ -4,7 +4,7 @@
 
 ## 试用宿主
 
-在仓库根目录运行 `node playground --ci`，用主分支 Native 产物体验图标、文件搜索、Wasm 和宿主诊断。需要 NSH CLI 0.10.0、Node.js 及已登录的 GitHub CLI。也可用 `node playground` 直接运行已发布版本。详见 [Playground 启动、截图与测试](playground/README.md)。
+在仓库根目录运行 `node playground --ci`，使用主分支的 Native 产物。试用分支新功能时，运行 `node playground --ci=RUN_ID`，把 RUN_ID 换成对应的 [Actions 运行编号](https://github.com/yuyi919/custom-nsh-host/actions/workflows/hosts.yml)。需要 NSH CLI 0.10.0、Node.js 和已登录的 GitHub CLI。`node playground` 使用锁定的预发布。打开「宿主信息」核对可用能力。详见 [Playground 启动、截图与测试](playground/README.md)。
 
 ## 应用使用的 SDK
 
@@ -16,12 +16,13 @@
 - 应用可按包名直接导入上述模块。官方 CLI 不会自动从定制宿主生成这些入口。类型检查通过后仍需在对应 Native 实测调用，Windows 才提供 QuickSearch。
 - [选择逻辑](sdk/lib/runtime.mjs) 遇到显式 `NSH_BIN`、`NSH_BACKEND=cli`、需本地 Rust 构建的应用或依赖锁信息不足时跳过适配。自动下载仅适用于索引内的 Native 平台，CI 需设 `NSH_USE_PREBUILT=1`。显式 `NSH_HOST_DIR` 使用本地布局，跳过下载和入口生成，GPUI 还需目录内有 CLI。
 
-## 原生终端和音频
+## 原生终端、音频和文件工具
 
-用包含对应导出的 Native 构建运行 [Playground](playground/README.md)。试验分支的产物可通过 `node playground --ci=RUN_ID` 按编号选择。已发布 SDK 所含能力由所选二进制的 `native-modules.json` 决定。
+用包含对应导出的 Native 构建运行 [Playground](playground/README.md)。能力由所选二进制的 `native-modules.json` 决定。上面的 `0.0.3-dev.50217152568` 尚未包含以下功能。具体接口、授权和资源上限见[原生模块使用说明](playground/NATIVE.md)。
 
 - `baldron-nsh-native` 提供 Ghostty 原生组件、离屏 VT 和显式授权的 `LocalPty`。只显示终端时无需启动 Shell。参考 [Terminal.tsx](playground/src/Terminal.tsx)。
-- `AudioDeck` 按需使用 Symphonia 解码、CPAL 输出，分别用 `playFile`、`streamFile`、`playUrl` 打开完整本地素材、长录音和 HTTP(S) 音频流。先声明音频和来源权限。用 `status()` 读取秒数与状态，结束时调用 `dispose()`。参考 [Audio.tsx](playground/src/Audio.tsx)。
+- `AudioDeck` 按需使用 Symphonia 解码、CPAL 输出，分别用 `playFile`、`streamFile`、`playUrl` 打开完整本地素材、长录音和 HTTP(S) 音频流。本地完整解码后支持整曲与区间循环、预载和等功率交叉渐隐。三种音源均可调声像、声场宽度、低通和延迟。结束时调用 `dispose()`。参考 [Audio.tsx](playground/src/Audio.tsx)。
+- `FileTools` 提供系统位置、目录分页与自然排序、Git 状态、空间分析、多格式预览、摘要和 ZIP 校验。新建、复制和归档只写入应用导出目录，重名会失败。参考 [Workbench.tsx](playground/src/Workbench.tsx)。
 - [上游版本与接入边界](research/NATIVE-MODULES.md)记录了选型依据。构建时通过 Zig 0.17.x 编译 libghostty-vt，使用预构建产物不需要安装 Zig。
 
 ## Wasm 实验接口
@@ -70,7 +71,7 @@ async function increment(bytes: Uint8Array) {
 gh workflow run hosts.yml --ref main -f windows_native=true -f windows_gpui=false -f linux_native=false
 ```
 
-需要其他组合时，填写 `build_targets` 覆盖三个默认勾选项。`full` 的优先级最高，勾选后构建全部九项。每个 CLI 任务运行搜索和 TSX 冒烟测试，Windows Native 任务另跑 quick-search 和原生模块测试。
+需要其他组合时，填写 `build_targets` 覆盖三个默认勾选项。`full` 的优先级最高，勾选后构建全部九项。每个 CLI 任务运行搜索和 TSX 冒烟测试，Windows Native 任务另跑 quick-search 和原生模块测试。Windows 和 Linux Native 默认使用官方 CLI 检查、打包并运行 Playground。Linux 还用独立的虚拟声卡验证输出、运行含解码器和网络的集成测试。在本仓库手动调度时，上传后还会用 GitHub CLI 下载本次 Native 并检查绑定生成。可用 `playground_smoke=false` 跳过窗口、下载验证和这组 Linux 集成测试。
 
 ## 手动预发布
 
@@ -131,7 +132,7 @@ nsh build --release -o .nsh/out
 
 CLI 与宿主静态注册相同模块。无需在应用的 nsh.json 声明该模块或安装 Cargo。保留输出目录中的 app.json 和资源。宿主按 NSH 的 runtime/<后端> 目录布局存放。开发时可用配套 CLI 执行 nsh run --target gpui，或将 gpui 换成已安装的 linux、macos、windows。若机器上设置过 NSH_RUNTIME，请将它指向解压后的 runtime 目录。首次 check 仍可能下载 TypeScript 检查工具。
 
-Fff.search 接收可信的绝对工作区目录和模糊查询，返回最多 50 个相对文件路径。首次查询在后台建立索引，等待上限 30 秒。进程复用最近一个目录的索引和文件监听，切换目录时替换。当前只做文件名和路径匹配，未开放全文 grep。原生文件访问绕过 JS 沙箱，仅加载可信 bundle，只把用户选择的目录交给搜索模块。Linux 原生宿主依赖 GTK4 和 WebKitGTK 6，GPUI 依赖 GPU、GTK3、WebKitGTK 4.1 和 GStreamer。产物是上游开发宿主，未签名，未公证。
+Fff.search 接收可信的绝对工作区目录和模糊查询，返回最多 50 个相对文件路径。首次查询在后台建立索引，等待上限 30 秒。进程复用最近一个目录的索引和文件监听，切换目录时替换。当前只做文件名和路径匹配，未开放全文 grep。原生文件访问绕过 JS 沙箱，仅加载可信 bundle，只把用户选择的目录交给搜索模块。Linux Native 直接依赖 GTK4 和 ALSA，使用 WebView 时才动态加载 WebKitGTK 6。GPUI 的图形和媒体依赖见[构建工作流](.github/workflows/hosts.yml)。产物是上游开发宿主，未签名，未公证。
 
 ## 新增模块与类型声明
 
@@ -141,7 +142,7 @@ Fff.search 接收可信的绝对工作区目录和模糊查询，返回最多 50
 
 ## 维护宿主
 
-详见[维护与升级检查清单](research/UPSTREAM.md)。使用稳定版 Rust、Python 3.12、Git、curl 和对应平台的构建依赖，详见 .github/workflows/hosts.yml。在仓库根目录执行以下命令。
+详见[维护与升级检查清单](research/UPSTREAM.md)。使用稳定版 Rust、Python 3.12、Git、curl、Linux 与 Windows 上的 Zig 0.17.0 和对应平台的构建依赖，详见 .github/workflows/hosts.yml。在仓库根目录执行以下命令。
 
 ```sh
 python prepare.py
@@ -153,7 +154,7 @@ python build.py gpui linux-x64
 
 prepare.py 校验上游提交，向 CLI 和四个宿主入口加入同一个 registry，再恢复两个工作区锁文件。nsh/ 是可再生成的源码目录。依赖变化后，先运行一次 prepare.py，分别对 native、nsh、nsh/crates/gpui 的 Cargo.toml 执行 cargo metadata --format-version 1，保存 native/Cargo.lock 并将后两个 Cargo.lock 分别复制到 locks/desktop.lock 和 locks/gpui.lock。再次运行 prepare.py 前先保存锁文件。升级 NSH 时还需更新标签、提交校验和注册位置，并同步应用版本。
 
-CI 在 CLI 任务中运行 Rust 搜索测试、TSX 打包和无界面搜索测试。宿主任务编译对应二进制。发布前请在目标机器实测窗口、图形驱动、系统依赖和 sidecar。NSH 按 Apache-2.0 发布，FFF 按 MIT 发布，分发时请保留相关许可并核查其余依赖许可。
+CI 在 CLI 任务中运行 Rust 搜索测试、TSX 打包和无界面搜索测试。Windows 和 Linux Native 的窗口验证使用本次打包的二进制。GPUI 目前检查构建与打包。发布前请在目标机器实测窗口、图形驱动、系统依赖和 sidecar。NSH 按 Apache-2.0 发布，FFF 按 MIT 发布，分发时请保留相关许可并核查其余依赖许可。
 
 ## Windows 按需搜索
 

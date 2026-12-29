@@ -13,9 +13,9 @@
 | [longbridge/nsh · v0.10.0](https://github.com/longbridge/nsh/tree/138a434c038b0d7604eb8eaf82719aeb882629b2) | [prepare.py](../prepare.py) 校验提交并修改生成目录 | nsh-cli 的 own_sets、runtime_nshm、rust_app；四个桌面入口的 registry；GPUI 工作区、字节码与运行时布局 |
 | [dmtrKovalenko/fff · 0.12.1](https://github.com/dmtrKovalenko/fff/tree/a0ad633f6a2657752dab89b4819249a3115faaf6/crates/fff-core) | [native/Cargo.toml](../native/Cargo.toml) 精确锁定 fff-search | FilePicker、文件监听与取消、共享读锁、相对路径、溢出文件和删除标志 |
 | [native-shell/nsh-icon · 0.2.5](https://github.com/native-shell/nsh-icon/tree/e546129b6306c8b526b4b24d0364ed604eb6fad3) | 编译 nsh-icon，提取同版本 Lucide 的 TS 导出与两份许可证 | src/tsx.rs、sets/lucide 的 nsh.json、原生注册、tsx/index.ts、crate 发布内容和校验值 |
-| [shixiaozhong/VeloFiles](https://github.com/shixiaozhong/VeloFiles/tree/ee527aaa246f99d773057d28cfbda32c8eba0fc8/ext) | 仅 [quick-search](../quick-search/README.md) 有复制改写，MIT；其余是候选 | apps.rs、matcher.rs、pinyin_util.rs；另读 index.rs、lib.rs 判断初始化和权限变化 |
+| [shixiaozhong/VeloFiles](https://github.com/shixiaozhong/VeloFiles/tree/ee527aaa246f99d773057d28cfbda32c8eba0fc8/ext) | [quick-search](../quick-search/README.md) 复制改写自这个历史快照，MIT。其余五类功能在 [FileTools](../native/src/files) 独立实现 | apps.rs、matcher.rs、pinyin_util.rs；另读 index.rs、lib.rs 判断初始化和权限变化 |
 | [minifish-org/nsh-ghostty](https://github.com/minifish-org/nsh-ghostty/tree/43afd626f96de9f6bbfafe535898d2a0908afdac) | Rust 终端参考 | Cargo.toml、字节流、剪贴板约定、外部构建工具 |
-| [richerfu/nsh-ghostty](https://github.com/richerfu/nsh-ghostty/tree/f5df58f080ba6ea7e1049475663e61f06042393f) | 组件和渲染参考 | native/src、TSX 导出、gpu 和 pty 特性、NOTICE |
+| [richerfu/nsh-ghostty](https://github.com/richerfu/nsh-ghostty/tree/f5df58f080ba6ea7e1049475663e61f06042393f) | 历史对照。已链接[新版 0.10.0](NATIVE-MODULES.md) 的 Canvas 组件 | native/src、TSX 导出、gpu 和 pty 特性、NOTICE |
 | [zsakvo/haiku](https://github.com/zsakvo/haiku/tree/2614c26c205f6ec45007bfa0fd05b1d7ee903c72/native) | 播放架构参考 | native/Cargo.toml、haiku-audio 的 player.rs 和 playback.rs，解码与设备错误如何分层 |
 
 ## 如何比较两个上游版本
@@ -37,7 +37,7 @@ git diff "$base" "$candidate" -- ext/quick-search/src/{apps,matcher,pinyin_util,
 
 ### 复算依赖规模
 
-在对应快照下执行以下函数，参数为 Cargo.toml 路径。VeloFiles 的六个模块和 minifish-org 使用随仓库提交的锁文件。richerfu 此次解析到 nsh-core 0.7.2；若检出后没有 Cargo.lock，先在临时副本执行 cargo generate-lockfile 并保存生成文件，后续解析可能浮动。
+以下复算针对历史提交。当前版本以 [TASK-5 的快照](NATIVE-MODULES.md)和 Cargo 锁文件为准。在历史快照下执行以下函数，参数为 Cargo.toml 路径。VeloFiles 的六个模块和 minifish-org 使用随仓库提交的锁文件。richerfu 此次解析到 nsh-core 0.7.2；若检出后没有 Cargo.lock，先在临时副本执行 cargo generate-lockfile 并保存生成文件，后续解析可能浮动。
 
 ```bash
 set -o pipefail
@@ -97,6 +97,14 @@ cargo tree --locked --manifest-path native/Cargo.toml --target x86_64-unknown-li
 7. 在应用仓库独立核对官方 CLI、Web、GPUI、bytecode、脚本版本和开发文档。若试验定制宿主，在独立分支同时测纯 TSX 应用和有本地 Rust 依赖的应用。发现注册表错配时，SDK 路径先恢复已验证的 SDK 依赖和锁文件，手动配对路径再检查定制 CLI 与宿主是否来自同一提交，保留应用清单和锁文件以便复现。
 
 每次升级在调研记录中追加一行，写明上游旧提交与新提交、宿主提交、平台、构建配置、缓存条件、计时边界、测试链接和剩余风险。记录可下载版本时另列标签与资产，避免把分支能力误写成已发布能力。
+
+## 终端、音频与文件的回归检查
+
+- 维护者使用 Zig 0.17.0、NSH 0.10.0 和[构建工作流](../.github/workflows/hosts.yml)对应的系统库。应用使用者只需选择预构建的 Native。复查 [crate 许可证收集](../ci/notices.py)、`GHOSTTY.lock`、终端 NOTICE、Symphonia 的 MPL 和源码清单。
+- 先运行 `python3 -m unittest discover -s ci` 和 `node --test sdk/test/*.test.mjs playground/ci.test.mjs`。按上文运行锁定依赖的 Rust 测试。真实窗口检查用 `node playground test --ci=RUN_ID`。测试目标和先决条件见 [Playground](../playground/README.md)。
+- 在 Windows 验证 QuickSearch 懒加载、ConPTY 初始光标握手、退出时尾部文字和后台线程回收。没有默认音频设备的托管机器只验证缺少端点时的明确错误。在有扬声器的机器上设 `PLAYGROUND_REQUIRE_AUDIO=1`，分别听测本地、网络、循环和切换。
+- 在 Linux 用打包完成的 `dist/dschat-native-linux-x64.tar.gz` 运行 `python3 ci/smoke_playground.py`。它校验官方 CLI，启动临时 PulseAudio 空输出，以 FFmpeg 生成测试素材，并在 Xvfb 运行窗口。需要 OpenSSL、ALSA 的 PulseAudio 插件、`pactl` 和 `parec`。只在独立测试声卡中运行回录测试。检查日志中的 `Captured … frames` 与 `Virtual audio captured` 两项。
+- 文件测试以临时目录和应用数据目录为目标。核对 Git 不可用、权限拒绝、链接、超大目录、摘要不符、重名导出、损坏 ZIP 和缩略图加载。发布前核对 `native-modules.json` 里类名和方法完整，避免同名旧类只提供基础播放。
 
 ## 长期待办
 
