@@ -17,7 +17,8 @@ PACKAGES = {"nsh-host-native-linux-x64", "nsh-host-native-win32-x64", "nsh-host-
 
 def npm_pack(root, manifest, dest):
     (root / "package.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf8")
-    subprocess.run(["npm", "pack", "--ignore-scripts", "--silent"], cwd=root, check=True)
+    npm = "npm.cmd" if os.name == "nt" else "npm"
+    subprocess.run([npm, "pack", "--ignore-scripts", "--silent"], cwd=root, check=True)
     result, = root.glob("*.tgz")
     shutil.copyfile(result, dest)
     return dest
