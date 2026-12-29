@@ -1,7 +1,9 @@
 //! On-demand workspace tools. Snapshot only the host's grants on the UI thread.
 mod disk;
+mod export;
 mod git;
 mod listing;
+mod preview;
 
 use cap_std::fs::Dir;
 use nsh_core::{
@@ -59,6 +61,27 @@ impl Scope {
             nsh_core::access::canonicalize(&checked).map_err(|_| "FileTools: path unavailable")?;
         self.authorize(&real, false)
     }
+    fn regular(&self, path: &Path) -> Result<(PathBuf, std::fs::File, u64), String> {
+        let root = self.read(path)?;
+        if !root.is_file() {
+            return Err("FileTools: regular file required".into());
+        }
+        let name = root.file_name().ok_or("FileTools: invalid file name")?;
+        let parent = root.parent().ok_or("FileTools: missing parent")?;
+        let dir = Dir::open_ambient_dir(parent, cap_std::ambient_authority())
+            .map_err(|_| "FileTools: cannot open parent")?;
+        let file = dir
+            .open(name)
+            .map_err(|_| "FileTools: cannot open file")?
+            .into_std();
+        let meta = file
+            .metadata()
+            .map_err(|_| "FileTools: cannot read metadata")?;
+        if !meta.is_file() {
+            return Err("FileTools: regular file required".into());
+        }
+        Ok((root, file, meta.len()))
+    }
     fn directory(&self, path: &Path) -> Result<(PathBuf, Dir), String> {
         let root = self.read(path)?;
         let dir = Dir::open_ambient_dir(&root, cap_std::ambient_authority())
@@ -99,6 +122,45 @@ pub struct FileTools;
 
 #[module]
 impl FileTools {
+    /// Create one new folder under the app data directory's exports folder.
+    pub async fn create_folder(sys: System, name: String) -> Result<String, String> {
+        let scope = Scope::from(sys);
+        run(move || export::folder(&scope, &name)).await
+    }
+    /// Copy a regular file into exports. Never overwrite an existing name.
+    pub async fn copy_file(sys: System, path: String, name: String) -> Result<String, String> {
+        let scope = Scope::from(sys);
+        run(move || export::copy(&scope, Path::new(&path), &name)).await
+    }
+    /// Create a flat ZIP under exports from 1 to 64 regular files (32 MiB total).
+    pub async fn archive(sys: System, paths: Vec<String>, name: String) -> Result<String, String> {
+        let scope = Scope::from(sys);
+        run(move || export::archive(&scope, &paths, &name)).await
+    }
+    /// Check ZIP member sizes and CRCs without extracting. Returns checked file count.
+    pub async fn verify_archive(sys: System, path: String) -> Result<u32, String> {
+        let scope = Scope::from(sys);
+        run(move || export::verify(&scope, Path::new(&path))).await
+    }
+    /// Lowercase hexadecimal SHA-256 digest for a file of at most 1 GiB.
+    pub async fn sha256(sys: System, path: String) -> Result<String, String> {
+        let scope = Scope::from(sys);
+        run(move || export::digest(&scope, Path::new(&path))).await
+    }
+    /// Compare a file to a 64-character hexadecimal SHA-256 digest.
+    pub async fn verify_sha256(
+        sys: System,
+        path: String,
+        expected: String,
+    ) -> Result<bool, String> {
+        let scope = Scope::from(sys);
+        run(move || export::matches(&scope, Path::new(&path), &expected)).await
+    }
+    /// A bounded text, table, JSON, ZIP index or first-frame raster preview.
+    pub async fn preview(sys: System, path: String) -> Result<preview::FilePreview, String> {
+        let scope = Scope::from(sys);
+        run(move || preview::preview(&scope, Path::new(&path))).await
+    }
     /// Logical bytes grouped by extension. No symlink traversal. Limit of 1 to 50,000 entries.
     pub async fn analyze(
         sys: System,
@@ -136,4 +198,34 @@ fn grant(root: &Path) -> Scope {
     caps.process.execute = vec!["git".into()];
     caps.home_dir = true;
     sys.into()
+}
+
+#[test]
+fn registry_declarations() {
+    let registry = crate::describe_host(&[crate::registry()]);
+    for name in [
+        "FileToolsModule",
+        "gitStatus(",
+        "list(",
+        "places(",
+        "analyze(",
+        "preview(",
+        "createFolder(",
+        "copyFile(",
+        "archive(",
+        "verifyArchive(",
+        "sha256(",
+        "verifySha256(",
+        "GitReport",
+        "FilePage",
+        "FilePreview",
+        "DiskReport",
+        "otherBytes: number",
+        "thumbnail: string",
+    ] {
+        assert!(
+            registry.contains(name),
+            "FileTools declaration missing {name}"
+        );
+    }
 }

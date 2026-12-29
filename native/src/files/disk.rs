@@ -23,6 +23,8 @@ pub struct DiskReport {
     pub truncated: bool,
     pub bytes: f64,
     pub types: Vec<FileGroup>,
+    pub other_files: u32,
+    pub other_bytes: f64,
     pub largest: Vec<LargeFile>,
     pub elapsed_ms: f64,
 }
@@ -127,6 +129,10 @@ pub(super) fn analyze(scope: &Scope, path: &Path, limit: u32) -> Result<DiskRepo
             .total_cmp(&a.bytes)
             .then(a.extension.cmp(&b.extension))
     });
+    for item in report.types.iter().skip(12) {
+        report.other_files += item.files;
+        report.other_bytes += item.bytes;
+    }
     report.types.truncate(12);
     report.elapsed_ms = started.elapsed().as_secs_f64() * 1000.;
     Ok(report)
@@ -166,6 +172,7 @@ mod tests {
             ("txt", 2, 76.)
         );
         assert!(report.largest[0].path.ends_with("一.TXT"));
+        assert_eq!((report.other_files, report.other_bytes), (4, 6.));
         assert!(!report.truncated);
         let partial = analyze(&scope, root, 3).unwrap();
         assert!(partial.truncated);

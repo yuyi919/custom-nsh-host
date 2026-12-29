@@ -8,6 +8,9 @@ import tarfile
 import tomllib
 
 FILES = {
+    "windows": ("license-apache-2.0", "license-mit"),
+    "csv": ("LICENSE-MIT", "UNLICENSE"),
+    "csv-core": ("LICENSE-MIT", "UNLICENSE"),
     "cap-std": ("LICENSE-MIT", "LICENSE-APACHE"),
     "cap-primitives": ("LICENSE-MIT", "LICENSE-APACHE"),
     "image": ("LICENSE-MIT", "LICENSE-APACHE"),
@@ -22,6 +25,7 @@ FILES = {
     "ghostty-vt": ("LICENSE",),
     "ghostty-vt-sys": ("LICENSE", "LICENSE-GHOSTTY"),
     "portable-pty": ("LICENSE.md",),
+    "process-wrap": ("LICENSE-APACHE", "LICENSE-MIT"),
     "cpal": ("LICENSE",),
     "ureq": ("LICENSE-APACHE", "LICENSE-MIT"),
     "crossbeam-queue": ("LICENSE-APACHE", "LICENSE-MIT"),

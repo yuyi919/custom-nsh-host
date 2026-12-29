@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 base64 = "0.23"
 cap-std = "4"
+csv = "1.4"
 dirs = "6"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 serde_json = "1"
@@ -22,6 +23,7 @@ url = "2.5"
 nsh-core = { path = "../nsh/crates/nsh-core", features = ["declarations"] }
 nsh-ghostty = { version = "=0.10.0", default-features = false }
 portable-pty = "=0.9.0"
+process-wrap = { version = "=10.0.0", default-features = false, features = ["std", "creation-flags", "job-object", "process-group"] }
 fff-search = { version = "=0.12.1", default-features = false, features = ["ripgrep"] }
 tokio = { version = "1", features = ["rt"] }
 # Cranelift + one tracing collector. No WASI, components, WAT, pooling or disk cache.
@@ -39,6 +41,7 @@ nix = { version = "0.31", features = ["fs", "poll"] }
 
 [target.'cfg(windows)'.dependencies]
 quick-search = { path = "../quick-search", optional = true }
+windows = { version = "0.62.2", features = ["Win32_System_Threading", "Win32_System_Pipes"] }
 
 # Match the two generated NSH workspace roots in prepare.py.
 [patch.crates-io]

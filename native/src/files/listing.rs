@@ -11,7 +11,7 @@ pub(super) fn places(scope: &Scope) -> Vec<FilePlace> {
     let mut add = |name: &str, path: Option<PathBuf>| {
         if let Some(path) = path
             .and_then(|p| scope.read(&p).ok())
-            .filter(|p| p.is_dir())
+            .filter(|p| std::fs::read_dir(p).is_ok())
             && let Ok(path) = display(&path)
             && !places.iter().any(|p: &FilePlace| p.path == path)
         {

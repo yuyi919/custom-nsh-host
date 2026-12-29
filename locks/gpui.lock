@@ -710,6 +710,7 @@ dependencies = [
  "cap-std",
  "cpal",
  "crossbeam-queue",
+ "csv",
  "dirs 6.0.0",
  "fff-search",
  "image",
@@ -717,6 +718,7 @@ dependencies = [
  "nsh-core",
  "nsh-ghostty",
  "portable-pty",
+ "process-wrap",
  "quick-search",
  "serde_json",
  "sha2 0.10.9",
@@ -725,6 +727,7 @@ dependencies = [
  "ureq",
  "url",
  "wasmtime",
+ "windows 0.62.2",
  "zip",
 ]
 
@@ -2050,6 +2053,27 @@ checksum = "13b588ba4ac1a99f7f2964d24b3d896ddc6bf847ee3855dbd4366f058cfcd331"
 dependencies = [
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "csv"
+version = "1.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "52cd9d68cf7efc6ddfaaee42e7288d3a99d613d4b50f76ce9827ae0c6e14f938"
+dependencies = [
+ "csv-core",
+ "itoa",
+ "ryu",
+ "serde_core",
+]
+
+[[package]]
+name = "csv-core"
+version = "0.1.13"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "704a3c26996a80471189265814dbc2c257598b96b8a7feae2d31ace646bb9782"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]
@@ -8117,6 +8141,17 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "process-wrap"
+version = "10.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0e3f4237d0e4741eb50bc5584db701f1299c85fa31ff0274dd6445e79dc42d12"
+dependencies = [
+ "indexmap",
+ "nix 0.31.3",
+ "windows 0.62.2",
 ]
 
 [[package]]

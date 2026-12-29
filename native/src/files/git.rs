@@ -3,8 +3,7 @@ use super::*;
 use std::{
     fs,
     io::Read,
-    process::{Command, Stdio},
-    sync::mpsc,
+    process::{ChildStdout, Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
@@ -58,11 +57,6 @@ fn command(git: &Path, repo: Option<&Path>, args: &[&str]) -> Result<Vec<u8>, St
             cmd.env(key, value);
         }
     }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
-    }
     let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
     cmd.env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", null)
@@ -90,57 +84,130 @@ fn command(git: &Path, repo: Option<&Path>, args: &[&str]) -> Result<Vec<u8>, St
             .arg("-c")
             .arg(format!("core.hooksPath={null}"));
     }
-    let mut child = cmd
-        .args(args)
-        .spawn()
-        .map_err(|_| "Git: cannot start executable")?;
-    let stdout = child.stdout.take().ok_or("Git: missing output")?;
-    let (send, receive) = mpsc::sync_channel(1);
-    let worker = thread::Builder::new()
-        .name("nsh-git-out".into())
-        .spawn(move || {
-            let mut data = vec![];
-            let result = stdout
-                .take(OUTPUT_LIMIT as u64 + 1)
-                .read_to_end(&mut data)
-                .map(|_| data);
-            let _ = send.send(result);
-        });
-    if worker.is_err() {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err("Git: cannot start output reader".into());
+    cmd.args(args);
+    capture(cmd, TIMEOUT, OUTPUT_LIMIT)
+}
+
+#[cfg(unix)]
+fn prepare(pipe: &ChildStdout) -> Result<(), String> {
+    use nix::fcntl::{FcntlArg, OFlag, fcntl};
+    let flags = fcntl(pipe, FcntlArg::F_GETFL).map_err(|_| "Git: cannot inspect pipe")?;
+    fcntl(
+        pipe,
+        FcntlArg::F_SETFL(OFlag::from_bits_truncate(flags) | OFlag::O_NONBLOCK),
+    )
+    .map_err(|_| "Git: cannot configure pipe")?;
+    Ok(())
+}
+
+#[cfg(unix)]
+fn read_available(pipe: &mut ChildStdout, buf: &mut [u8]) -> Result<Option<usize>, String> {
+    match pipe.read(buf) {
+        Ok(n) => Ok(Some(n)),
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+            ) =>
+        {
+            Ok(None)
+        }
+        Err(_) => Err("Git: cannot read output".into()),
     }
-    let until = Instant::now() + TIMEOUT;
+}
+#[cfg(windows)]
+fn read_available(pipe: &mut ChildStdout, buf: &mut [u8]) -> Result<Option<usize>, String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::{
+        Win32::{
+            Foundation::{ERROR_BROKEN_PIPE, HANDLE},
+            System::Pipes::PeekNamedPipe,
+        },
+        core::HRESULT,
+    };
+    let mut bytes = 0u32;
+    // SAFETY: pipe owns the handle for the whole call, and bytes is valid for
+    // the synchronous write. No other reader can consume the announced bytes.
+    let peek = unsafe {
+        PeekNamedPipe(
+            HANDLE(pipe.as_raw_handle()),
+            None,
+            0,
+            None,
+            Some(&mut bytes),
+            None,
+        )
+    };
+    match peek {
+        Err(e) if e.code() == HRESULT::from_win32(ERROR_BROKEN_PIPE.0) => Ok(Some(0)),
+        Err(_) => Err("Git: cannot inspect pipe".into()),
+        Ok(_) if bytes == 0 => Ok(None),
+        Ok(_) => {
+            let count = buf.len().min(bytes as usize);
+            pipe.read(&mut buf[..count])
+                .map(Some)
+                .map_err(|_| "Git: cannot read output".into())
+        }
+    }
+}
+
+// Command stdout is drained on this worker. A child or wrapper retaining a
+// pipe cannot strand a reader thread or escape the operation deadline.
+fn capture(cmd: Command, timeout: Duration, limit: usize) -> Result<Vec<u8>, String> {
+    use process_wrap::std::*;
+    let mut cmd = CommandWrap::from(cmd);
+    #[cfg(unix)]
+    cmd.wrap(ProcessGroup::leader());
+    #[cfg(windows)]
+    cmd.wrap(CreationFlags(
+        windows::Win32::System::Threading::CREATE_NO_WINDOW,
+    ))
+    .wrap(JobObject);
+    let mut child = cmd.spawn().map_err(|_| "Git: cannot start executable")?;
+    let until = Instant::now() + timeout;
     let result = (|| {
-        let data = receive
-            .recv_timeout(TIMEOUT)
-            .map_err(|_| "Git: command timed out")?
-            .map_err(|_| "Git: cannot read output")?;
-        if data.len() > OUTPUT_LIMIT {
-            return Err("Git: output exceeds 2 MiB".into());
-        }
-        loop {
-            if let Some(status) = child
-                .try_wait()
-                .map_err(|_| "Git: cannot read exit status")?
-            {
-                if !status.success() {
-                    return Err("Git: repository unavailable, unsafe or unsupported".into());
+        let mut pipe = child.stdout().take().ok_or("Git: missing output")?;
+        #[cfg(unix)]
+        prepare(&pipe)?;
+        let mut buf = [0u8; 16384];
+        let mut data = Vec::new();
+        let mut eof = false;
+        while Instant::now() < until {
+            if !eof {
+                match read_available(&mut pipe, &mut buf)? {
+                    Some(0) => eof = true,
+                    Some(n) => {
+                        if data.len() + n > limit {
+                            return Err("Git: output exceeds limit".to_owned());
+                        }
+                        data.extend_from_slice(&buf[..n]);
+                        continue;
+                    }
+                    None => {}
                 }
-                return Ok(data);
             }
-            if Instant::now() >= until {
-                return Err("Git: command timed out".into());
+            if eof
+                && let Some(status) = child
+                    .try_wait()
+                    .map_err(|_| "Git: cannot read exit status")?
+            {
+                return Ok((status, data));
             }
-            thread::sleep(Duration::from_millis(10));
+            thread::sleep(Duration::from_millis(3));
         }
+        Err("Git: command timed out".into())
     })();
-    if result.is_err() {
-        let _ = child.kill();
-        let _ = child.wait();
+    match result {
+        Ok((status, data)) if status.success() => Ok(data),
+        Ok(_) => Err("Git: repository unavailable, unsafe or unsupported".into()),
+        Err(e) => {
+            // kill() waits for the Unix process group or Windows job.
+            if child.kill().is_err() {
+                let _ = child.try_wait();
+            }
+            Err(e)
+        }
     }
-    result
 }
 
 fn pointer(path: &Path, prefix: &str) -> Result<PathBuf, String> {
@@ -166,7 +233,10 @@ fn discover(scope: &Scope, dir: &Path) -> Result<Option<PathBuf>, String> {
             Err(_) => return Err("Git: cannot read repository marker".into()),
         };
         let gitdir = if info.is_file() {
-            let target = scope.read(&pointer(&marker, "gitdir: ")?)?;
+            let raw = pointer(&marker, "gitdir: ")?;
+            let canonical =
+                nsh_core::access::canonicalize(&raw).map_err(|_| "Git: invalid worktree")?;
+            let target = scope.read(&canonical)?;
             if !target.is_dir() {
                 return Err("Git: invalid worktree".into());
             }
@@ -414,6 +484,62 @@ mod tests {
             fs::write(&local, config).unwrap();
             assert!(status(&scope, root).unwrap_err().contains("unsupported"));
         }
+    }
+
+    #[test]
+    fn relative_worktree_pointer_must_resolve_inside_grant() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("project");
+        let metadata = root.path().join("metadata");
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(&metadata).unwrap();
+        fs::write(dir.join(".git"), "gitdir: ../metadata\n").unwrap();
+        assert!(discover(&grant(&dir), &dir).is_err());
+        assert!(discover(&grant(root.path()), &dir).unwrap().is_some());
+    }
+
+    #[test]
+    fn limited_git_capture() {
+        let git = program().unwrap();
+        let make_cmd = || {
+            let mut cmd = Command::new(&git);
+            cmd.arg("--version")
+                .stdout(Stdio::piped())
+                .stdin(Stdio::null())
+                .stderr(Stdio::null());
+            cmd
+        };
+        for _ in 0..3 {
+            assert!(
+                capture(make_cmd(), Duration::ZERO, 1024)
+                    .unwrap_err()
+                    .contains("timed out")
+            );
+            assert!(
+                capture(make_cmd(), TIMEOUT, 3)
+                    .unwrap_err()
+                    .contains("limit")
+            );
+        }
+        assert!(
+            capture(make_cmd(), TIMEOUT, 1024)
+                .unwrap()
+                .starts_with(b"git version")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wrapper_retaining_pipe_is_bounded() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "sleep 8 & wait"]).stdout(Stdio::piped());
+        let start = Instant::now();
+        assert!(
+            capture(cmd, Duration::from_millis(150), 512)
+                .unwrap_err()
+                .contains("timed out")
+        );
+        assert!(start.elapsed() < Duration::from_secs(4));
     }
 
     #[test]
