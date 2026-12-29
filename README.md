@@ -2,6 +2,10 @@
 
 本仓固定 [NSH v0.10.0](https://github.com/longbridge/nsh/tree/138a434c038b0d7604eb8eaf82719aeb882629b2) 和 fff-search 0.12.1。[调研与计时](research/README.md) · [上游对照与维护](research/UPSTREAM.md)
 
+## 试用宿主
+
+在仓库根目录运行 `node playground --ci`，用主分支 Native 产物体验图标、文件搜索、Wasm 和宿主诊断。需要 NSH CLI 0.10.0、Node.js 及已登录的 GitHub CLI。也可用 `node playground` 直接运行已发布版本。详见 [Playground 启动、截图与测试](playground/README.md)。
+
 ## 应用使用的 SDK
 
 应用实际使用的版本以其 `package.json` 和锁文件为准。[v0.0.3-dev.50217152568](https://github.com/yuyi919/custom-nsh-host/releases/tag/v0.0.3-dev.50217152568) 的 `nsh-host.tgz` 与 Windows、Linux x64 Native 来自[同一轮构建](https://github.com/yuyi919/custom-nsh-host/actions/runs/50217152568)，支持从 `baldron-nsh-native` 导入。该轮未发布 CLI、GPUI 或 macOS 构建。**官方 NSH 0.10.0 CLI 需另行安装**。

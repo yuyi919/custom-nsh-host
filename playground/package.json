@@ -1,0 +1,14 @@
+{
+  "name": "nsh-host-playground",
+  "private": true,
+  "type": "module",
+  "main": "run.mjs",
+  "scripts": {
+    "dev": "node run.mjs",
+    "check": "node run.mjs check",
+    "test": "node run.mjs test"
+  },
+  "dependencies": {
+    "@yuyi919/nsh-host": "https://github.com/yuyi919/custom-nsh-host/releases/download/v0.0.3-dev.50217152568/nsh-host.tgz"
+  }
+}

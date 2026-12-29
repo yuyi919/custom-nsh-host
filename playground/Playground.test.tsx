@@ -1,0 +1,124 @@
+import { expect, open, test } from "nsh/test";
+import { host, moon } from "./generated/host";
+
+const desktop = () => open("./App.tsx", { width: 1160, height: 790 });
+const native = host.modules.find((set) => set.name === "baldron-nsh-native")!.exports;
+
+test("Lucide selection, filtering and reset persist across tabs", async () => {
+  const app = await desktop();
+  await app.waitFor("id:icon-Rocket");
+  await app.press("id:icons-next");
+  await app.press("id:icons-prev");
+  await app.type("id:icon-search", "star");
+  await app.press("id:icon-Star");
+  await app.press("id:color-2");
+  await app.waitFor("#0B927D");
+  await app.press("id:tab-runtime");
+  await app.waitFor(host.source);
+  await app.waitFor("baldron-nsh-native");
+  await app.press("id:tab-icons");
+  await app.waitFor("Star");
+  expect(app.value("id:icon-search")).toBe("star");
+  await app.press("id:icons-reset");
+  await app.waitFor("Rocket");
+  await app.waitFor("#6747DA");
+  await app.type("id:icon-search", "nosuchlucideicon");
+  await app.waitFor("没有匹配的图标");
+  await app.press("id:icon-search-clear");
+  await app.waitFor("id:icon-Rocket");
+}, 30000);
+
+test("Fff searches the checked-out native directory and recovers from invalid input", async () => {
+  const app = await desktop();
+  await app.press("id:tab-files");
+  await app.press("lib.rs");
+  await app.waitFor("id:copy-file-0", { timeout: 32000 });
+  expect(app.texts().some((line) => /src[\\/]lib\.rs$/.test(line))).toBe(true);
+  await app.clear("id:folder");
+  await app.type("id:folder", "not-absolute");
+  await app.press("id:file-run");
+  await app.waitFor("目录不可用，请检查绝对路径，或恢复示例目录。");
+  await app.press("id:files-reset");
+  await app.clear("id:file-query");
+  await app.type("id:file-query", "no-such-file-123454321");
+  await app.submit("id:file-query");
+  await app.waitFor("没有匹配项，换个关键词试试。");
+  await app.press("id:files-reset");
+  await app.press("中文");
+  await app.waitFor("中文测试.txt");
+}, 50000);
+
+test("QuickSearch is optional and application discovery stays lazy", async () => {
+  const app = await desktop();
+  await app.press("id:tab-files");
+  if (!native.includes("QuickSearch")) {
+    expect(app.count("id:files-apps")).toBe(0);
+    await app.press("id:tab-runtime");
+    await app.waitFor("仅限 Windows 构建");
+    return;
+  }
+  await app.press("id:files-pinyin");
+  await app.press("id:file-run");
+  await app.waitFor("中文测试.txt", { timeout: 32000 });
+  await app.press("id:files-apps");
+  await app.press("id:file-run");
+  await app.waitFor("请输入关键词再搜索。");
+  await app.press("id:tab-runtime");
+  await app.waitFor("尚未枚举应用");
+}, 50000);
+
+test("Wasm writes, wraps, switches bytes and disposes, or explains the missing module", async () => {
+  const app = await desktop();
+  await app.press("id:tab-wasm");
+  if (!native.includes("WasmInstance")) {
+    await app.waitFor("当前宿主没有 WasmInstance");
+    await app.press("id:tab-files");
+    await app.waitFor("Fff.search");
+    return;
+  }
+  await app.waitFor("十进制 40");
+  await app.press("id:wasm-inc");
+  await app.waitFor("十进制 41");
+  await app.press("id:byte-3");
+  await app.clear("id:wasm-input");
+  await app.type("id:wasm-input", "256");
+  await app.press("id:wasm-write");
+  await app.waitFor("请输入 0 到 255 之间的整数。");
+  await app.clear("id:wasm-input");
+  await app.type("id:wasm-input", "255");
+  await app.press("id:wasm-write");
+  await app.waitFor("十进制 255");
+  await app.press("id:wasm-inc");
+  await app.waitFor("十进制 0");
+  await app.press("id:byte-7");
+  await app.waitFor("十进制 41");
+  await app.press("id:wasm-reset");
+  await app.waitFor("十进制 40");
+  await app.press("id:gc-run");
+  await app.waitFor("compute(42) → 42");
+  await app.clear("id:gc-input");
+  await app.type("id:gc-input", "2147483648");
+  await app.submit("id:gc-input");
+  await app.waitFor("请输入有效的 32 位有符号整数。");
+  await app.clear("id:gc-input");
+  await app.type("id:gc-input", "-17");
+  await app.submit("id:gc-input");
+  await app.waitFor("compute(-17) → -17");
+  if (moon) {
+    await app.press("id:ast-mode");
+    for (const id of ["ast-plain", "ast-gc"]) {
+      await app.press("id:" + id);
+      await app.press("id:ast-run");
+      await app.waitUntil(() => app.texts().some((s) => s.includes('"Binary"') && s.includes("报价")));
+      await app.press("id:ast-run");
+      await app.waitUntil(() => app.texts().some((s) => s.includes("复用实例")));
+    }
+    await app.clear("id:ast-expression");
+    await app.type("id:ast-expression", "1 + )");
+    await app.submit("id:ast-expression");
+    await app.waitUntil(() => app.texts().some((s) => s.includes('"Error"') && s.includes('"offset"')));
+  }
+  await app.press("id:tab-icons");
+  await app.press("id:tab-wasm");
+  await app.waitFor("十进制 40");
+}, 45000);

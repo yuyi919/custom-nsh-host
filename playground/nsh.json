@@ -1,0 +1,10 @@
+{
+  "name": "NSH Playground",
+  "id": "dev.baldron.playground",
+  "version": "0.1.0",
+  "build": 1,
+  "entry": "App.tsx",
+  "appearance": "light",
+  "capabilities": { "clipboard": true, "windows": { "kinds": ["normal"] } },
+  "window": { "title": "NSH Playground" }
+}
