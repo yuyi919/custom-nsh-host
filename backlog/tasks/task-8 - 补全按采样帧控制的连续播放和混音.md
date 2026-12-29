@@ -1,10 +1,11 @@
 ---
 id: TASK-8
 title: 补全按采样帧控制的连续播放和混音
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-29T17:37:26Z'
-updated_date: '2026-12-29T17:46:51Z'
+updated_date: '2026-12-29T18:57:59Z'
 labels:
   - P1
   - audio
@@ -15,6 +16,7 @@ references:
 documentation:
   - research/NATIVE-MODULES.md
   - backlog/decisions/decision-2 - 音频由同一个输出时钟驱动本地和网络播放.md
+  - backlog/decisions/decision-4 - 按解码采样帧执行循环和双轨等功率切换.md
 priority: medium
 ordinal: 10000
 ---
@@ -30,3 +32,9 @@ ordinal: 10000
 - [ ] #1 循环、交叉淡化、效果三个子任务完成，统一使用播放引擎和可调的 Playground。
 - [ ] #2 通过确定性音频样本验证连续性、边界和参数变化，记录适用的音源与资源上限。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+按 ADR-4 分离逐帧混音和设备输出，复用现有 AudioDeck。离线逐帧、真实虚拟声卡、NSH 操作和旧版降级均验证后由独立子代理复核。
+<!-- SECTION:PLAN:END -->
