@@ -18,7 +18,7 @@
 
 ## Wasm 实验接口
 
-这是独立的 Wasmtime 对照实验。需要本分支的 SDK 和包含 `WasmInstance` 的 Native 宿主。上面的历史预发布没有这个入口。Web 仅需新版 SDK 和浏览器的 WebAssembly。两个目标可以共用同一份 TSX，示例使用 [counter.wasm](native/tests/fixtures/counter.wasm) 的 `inc` 函数。
+主分支的 Native 使用 Wasmtime。示例需要本仓库的 SDK 源码和导出 `WasmInstance` 的宿主。预发布 `0.0.3-dev.50217152568` 缺少这两个 Wasm 入口。Web 仅需支持该入口的 SDK 和浏览器的 WebAssembly。两个目标可以共用同一份 TSX，示例使用 [counter.wasm](native/tests/fixtures/counter.wasm) 的 `inc` 函数。
 
 ```ts
 import { nativeModule } from "nsh";
