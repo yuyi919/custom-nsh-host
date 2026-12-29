@@ -12,6 +12,8 @@
 | [zsakvo/haiku](https://github.com/zsakvo/haiku/tree/2614c26c205f6ec45007bfa0fd05b1d7ee903c72/native/crates/haiku-audio) | 项目 GPLv3，音频 crate 为 GPL-3.0-or-later | 仍为 `2614c26`。仅阅读解码、输出与错误处理的分层。宿主独立实现，不移植 Haiku 代码。 |
 | [shixiaozhong/VeloFiles](https://github.com/shixiaozhong/VeloFiles/tree/44257cca63285314d57c0a47248a683c4661a73d) | MIT | 从 `ee527aa` 到本次提交，Git 移至 [plugins/git-integration](https://github.com/shixiaozhong/VeloFiles/tree/44257cca63285314d57c0a47248a683c4661a73d/plugins/git-integration)，独立进程使用插件协议。原生扩展已依赖 NSH 0.11.1，不能套用上一轮包数。 |
 
+2026-12-29 20:19 UTC 再次核对默认分支，除 NSH 外均与上表一致。[NSH 从 dcd8b2f 到 ea89135 的 11 个提交](https://github.com/longbridge/nsh/compare/dcd8b2fd20ebf69ea1454f7a4f3f460971a03b3f...ea89135160967de8a6b394db82192dbde61dc924)主要涉及 Windows 文本、窗口与辅助功能、Apple 绘制、编辑器和测试工具。[版本](https://github.com/longbridge/nsh/blob/ea89135160967de8a6b394db82192dbde61dc924/Cargo.toml)仍为 0.11.1。没有终端、音频和网络授权模块的直接变更。下一轮可以从 `ea89135` 继续比较。
+
 ## 实现决策和验证方向
 
 - **TASK-6 · 终端**。NSH 0.10 的 `nsh-base` 有基于 vte 的终端组件，`process` 提供管道。要获得 Ghostty 的终端状态和真实伪终端尺寸事件，选择 richerfu 的 Canvas 组件与会话，另由宿主管理 PTY。上游 PTY 接受任意程序，输出通过无界通道转发。宿主需要显式授权、输入输出背压及关闭回收。上游组件默认允许发送写剪贴板事件，Playground 显式关闭 clipboardWrite 和 clipboardRead，不自动响应 OSC 52。见 [ADR 1](../backlog/decisions/decision-1%20-%20保留-NSH-0.10-并按组件集成-Ghostty.md)。
@@ -55,6 +57,25 @@
 [虚拟设备](../ci/virtual_audio.py)使用独立的 48 kHz 双声道 PulseAudio 空输出，关闭回卷，防止录音端重写起始帧。测试等待监视端真正写入数据，结束时等到尾部静音。双声道测试信号相差四分之一周期，两路不会同时过零。用 [monitor_loop_and_crossfade](../native/src/audio/tests.rs) 对每一帧检查左右相位与幅度。两份素材各 48,000 帧，前 4,800 帧回绕 5 次，结尾重叠 4,800 帧，应收到 115,200 帧。实际回绕次数取自时钟，调度较晚时按次数换算总量。
 
 Linux 测试环境曾出现接近 100 毫秒的调度停顿。默认 ALSA 经 PulseAudio 的回调约 10.7 毫秒，出现过队列耗空和设备欠载。系统 `pacat` 在 50 毫秒延迟下也曾回录到多余静音。现在 Linux 优先请求 80 毫秒周期，驱动协商后的实际块大小用于预填。队列耗空后重新预填。上述 Linux 打包运行收到 115,200 帧，静音帧为 0。另一次对整个 Playground 的信号检测只确认有声音输出。波形边界、设备传输延迟和物理听感仍应在目标机器复核。
+
+### 定速流的额外回归
+
+[9cc18eb](https://github.com/yuyi919/custom-nsh-host/commit/9cc18ebd2a8c444864eda9fb6d5650b31454162e) 通过了响应结束前播放的检查。在发送速度降到实际播放速度后，短暂的缓冲提示和回录间隙暴露了另一个问题。设备队列可能在第一次填充时就用掉原先 200 毫秒预填的大部分。TASK-10 将门槛改为输出目标再加半秒解码余量。输出队列还有可播放帧时可直接补入迟到的数据。详见 [ADR 2](../backlog/decisions/decision-2%20-%20音频由同一个输出时钟驱动本地和网络播放.md)。
+
+- [确定性测试](../native/src/audio/device.rs)使用 8 kHz 采样时钟，交叉验证三种设备块大小和两种到包间隔。另测解码先空但设备还有 150 毫秒音频、实际耗空后恢复和不足门槛的 17 帧尾部。复现命令为 `cargo test --manifest-path native/Cargo.toml --locked --lib audio::device::live::`。
+- **真实回录**。用 FFmpeg 生成 44.1 kHz、128 kbps 的立体声 MP3，内容为 355 Hz 测试信号，关闭 Xing 头。在回环 HTTP 服务以每 100 毫秒 1,600 字节或每 250 毫秒 4,000 字节传输。独立 NSH 应用调用 `AudioDeck.playUrl`，播放到 20 秒时结束请求。以 48 kHz 监视设备左声道，取绝对值大于 0.0004 的样本，统计首尾之间间隔超过 2.5 毫秒的次数。此方法只适合这样的连续测试信号。
+- **结果**。修正前两个分组各出现 5 次间隙。改用 [b6bfafb 的 Linux Native](https://github.com/yuyi919/custom-nsh-host/actions/runs/52604037333/job/162777188776) 后两组均为 0。另在第 12 秒停发 2 秒，只出现一次约 1.98 秒的间隙，数据恢复后继续播放。中间调试版本与编译任务并发时曾测到约 48 毫秒的间隙，系统调度和设备本身仍能造成欠载。
+- **本机快速试听**。用[测试流入口](../playground/README.md)运行 `node playground --ci=RUN_ID --stream-demo`。它使用每 250 毫秒发送一段的 WAV，不需要 FFmpeg。窗口用例检查填入地址、启动、切回本地素材和离开页面，逐帧检查由原生用例负责。
+
+连续播放的另一轮测试中，独立应用在第 5 秒暂停 6.6 秒。播放位置保持不变，解码队列达到 3 秒后停止增长。调整效果并恢复播放，到第 45 秒调用 `stop`，服务端在响应结束前观察到客户端断开。
+
+### 测试流入口与最终产物
+
+[afadb52 的两项 Native 构建](https://github.com/yuyi919/custom-nsh-host/actions/runs/52605421620)均通过了打包后的 9 项窗口用例和上传后的 GitHub CLI 下载、导入生成检查。可在产物保留期内运行 `node playground --ci=52605421620 --stream-demo`。
+
+- [Linux](https://github.com/yuyi919/custom-nsh-host/actions/runs/52605421620/job/162781926487) 的 67 项原生测试全部通过。循环和交叉淡化回录为 115,200 帧，5 次回绕，0 个静音帧。宿主二进制和模块注册表与上述 `b6bfafb` 逐字节相同。另从全新克隆使用 Node.js 22 和已校验的缓存，实际打开在线页、填入测试流、播放、暂停和继续。
+- [Windows](https://github.com/yuyi919/custom-nsh-host/actions/runs/52605421620/job/162781926370) 的 58 项宿主测试和 3 项 QuickSearch 测试通过。窗口验证了 ConPTY 和无设备提示。托管机没有默认音频设备，跳过 2 项设备测试，未验证实体声卡。[同一版原生代码的 Windows GPUI](https://github.com/yuyi919/custom-nsh-host/actions/runs/52604037333/job/162777188849) 只验证构建与归档。
+- 两份 Native 产物重新打包为临时 SDK，核对了两端摘要、许可证、图标、9 个公共导出和示例所需的方法。Windows 另有 `QuickSearch`。独立 Linux 应用用新包通过了上述导入、文档示例、权限与目录规模检查。未发布临时包。
 
 ## 下一次如何复查
 

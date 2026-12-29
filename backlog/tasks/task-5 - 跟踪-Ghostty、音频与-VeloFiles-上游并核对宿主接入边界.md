@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-29T17:36:35Z'
-updated_date: '2026-12-29T17:48:54Z'
+updated_date: '2026-12-29T20:20:49Z'
 labels:
   - research
   - P0
@@ -13,6 +13,8 @@ dependencies: []
 references:
   - research/UPSTREAM.md
   - research/README.md
+  - >-
+    https://github.com/longbridge/nsh/compare/dcd8b2fd20ebf69ea1454f7a4f3f460971a03b3f...ea89135160967de8a6b394db82192dbde61dc924
 documentation:
   - research/NATIVE-MODULES.md
   - backlog/decisions/decision-1 - 保留-NSH-0.10-并按组件集成-Ghostty.md
@@ -46,6 +48,8 @@ TASK-3 已有可复现实验的 Playground。此前的上游基线可能已变�
 
 <!-- SECTION:NOTES:BEGIN -->
 已将五个上游的 HEAD 和历史提交逐一对照。三个平台以目标三元组验证了不含默认 GPU 的依赖树。独立审查确认五个快照与许可，补齐绑定许可证、MPL 源码、PTY 环境和重定向要求。后续 TASK-6/7/8/9 分别验证实际宿主。
+
+交付前于 2026-12-29 20:19 UTC 再取五个默认分支。两份 nsh-ghostty、Haiku 和 VeloFiles 的 HEAD 未变，longbridge/nsh 从 dcd8b2f 增至 ea89135，新增 11 个提交。核对 31 个变更文件与 Cargo 版本，仍为 0.11.1，未调整 0.10.0 的集成基线。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
