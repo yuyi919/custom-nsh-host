@@ -30,7 +30,25 @@
 | TASK-8 | [逐帧混音](../native/src/audio/mixer.rs)、[输出队列](../native/src/audio/device.rs) 与 [ADR 4](../backlog/decisions/decision-4%20-%20按解码采样帧执行循环和双轨等功率切换.md) | 离线逐帧回绕与短曲交接。Linux 用独立虚拟声卡回录检查相位、幅度与总帧数。原生测试覆盖预载失败，操作页验证暂停期间切换和调参 |
 | TASK-9 | [FileTools](../native/src/files) 和 [文件工具页](../playground/src/Workbench.tsx) | 已授权路径、自然排序、仓库发现、扫描上限、缩略图加载、创建冲突、SHA-256 比对和 ZIP 的头部、内容与 CRC |
 
-[Windows 和 Linux 首次打包文件工具的运行](https://github.com/yuyi919/custom-nsh-host/actions/runs/52591600581)在两个 Native 上各通过 8 项窗口用例。该版本的 `AudioDeck` 只提供基础播放。[加入连续播放与混音的运行](https://github.com/yuyi919/custom-nsh-host/actions/runs/52597217412)中，Linux Native 通过了 64 项原生测试与 9 项窗口用例。各自的覆盖范围以日志和实际导出为准。
+[Windows 和 Linux 首次打包文件工具的运行](https://github.com/yuyi919/custom-nsh-host/actions/runs/52591600581)在两个 Native 上各通过 8 项窗口用例。该版本的 `AudioDeck` 只提供基础播放。[加入连续播放与混音的运行](https://github.com/yuyi919/custom-nsh-host/actions/runs/52597217412)中，Linux Native 通过了 64 项原生测试与 9 项窗口用例。同次运行的 [Windows GPUI](https://github.com/yuyi919/custom-nsh-host/actions/runs/52597217412/job/162753691372) 构建和上传通过，未进行 GPUI 窗口测试。各自的覆盖范围以日志和实际导出为准。
+
+### 应用侧安装、启动与权限
+
+[9cc18eb 的验证构建](https://github.com/yuyi919/custom-nsh-host/actions/runs/52599631954)在打包后的窗口测试之外，增加了从 GitHub Actions 下载本次产物的检查。运行 `node playground setup --ci=52599631954` 将校验来源、提交与下载摘要，解压并生成导入入口。测试时需要产物仍在保留期内。过期后在相同提交或包含这些接口的分支重新构建，换用新的运行编号。
+
+| 平台 | 原生检查 | 打包后的 Playground 和分发 |
+| --- | --- | --- |
+| [Linux Native](https://github.com/yuyi919/custom-nsh-host/actions/runs/52599631954/job/162762003529) | 64 项通过，包括 4 种压缩格式流在响应结束前的解码和 48 kHz 回录 | 9 项窗口检查全部通过。虚拟音频监视器记录到 863,006 个非静音采样值。上传后用 GitHub CLI 下载并生成绑定成功 |
+| [Windows Native](https://github.com/yuyi919/custom-nsh-host/actions/runs/52599631954/job/162762003493) | 宿主 55 项、QuickSearch 3 项通过。托管机没有默认声卡，跳过 2 项设备测试 | 9 项窗口检查全部通过，包含 ConPTY、混音参数和无设备提示。上传后用 GitHub CLI 下载并生成绑定成功。尚未在 Windows 物理声卡试听 |
+
+将两个平台的实际压缩包同时交给打包脚本，核对 SDK 中两个平台包的摘要、宿主二进制、图标源码和许可文件。比较注册表和 TypeScript 声明，Windows 仅多出 `QuickSearch` 及相关类型。安装旧版 SDK `0.0.3-dev.50217152568` 时，7 项窗口用例通过，文件导出和混音控制因缺少原生类显式跳过。
+
+另在 Debian 13 x64、4 个可用逻辑处理器、Node.js 24.22.3 和 NSH CLI 0.10.0 上测试了 Linux Native。测试环境的 GitHub CLI 无法直连临时下载地址，通过 GitHub 连接器取得压缩包后，使用 Playground 的校验与解包逻辑填充缓存。
+
+- **启动**。从已缓存的宿主运行 `node playground --ci=52599631954` 到 Xvfb 中首次检测到彩色窗口内容，三次分别为 3.17、2.97、3.48 秒。包括向 GitHub 查询元数据、TSX 构建、进程启动和截图检测，未运行 Cargo。再加 `--moonbit` 运行 check、build 和 test，9 个窗口用例全部通过。
+- **独立消费应用**。使用 [pack_native.py](../ci/pack_native.py) 将 Linux 产物打成本地测试包，SDK 的 `nshPlatforms` 指向回环 HTTPS 服务器。新建应用离线安装 SDK，用真实 `nsh-host setup` 请求平台包。首次安装这份 37,288,001 字节的平台包用时 1.93 秒，关掉服务器后再次 setup 用时 0.12 秒。该计时不含公网下载。没有发布这些临时包。
+- **权限**。同一应用只允许音频与两个测试目录的读取。使用[接口说明](../playground/NATIVE.md)中的四段代码，验证 UTF-8 分段的终端内容、本地预载和换曲、混音与目录检查。另验证了图标与 Wasm 调用。创建 PTY、查询 Git、越界读取、创建导出目录和 HTTP 请求均被拒绝。
+- **目录规模**。在上述应用读取包含 20,100 个文件的目录，每页 60 项，枚举至 20,000 项并返回 `truncated`。对两个子目录共 50,150 个空文件按 50,000 项上限分析，三次均统计到 49,998 个文件与两个目录，耗时 163、132、144 毫秒。这是本机刚创建的目录，系统缓存会影响结果。
 
 ### 回录如何排除误判
 

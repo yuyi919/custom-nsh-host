@@ -84,6 +84,8 @@ export function playLocalPair(first: string, next: string) {
 
 本地覆盖 PCM WAV、MP3、FLAC、Ogg Vorbis、ADTS AAC 和 AAC M4A。Ogg Opus 未启用。在线需使用可顺序解析的音频流，在本机用 HTTP 分块传输测试 WAV、MP3、FLAC、ADTS AAC 和 Ogg Vorbis，另用 HTTPS 测试 WAV。压缩流使用无扩展名的地址，在收到最后四分之一数据前已开始解码。DNS、连接、接收响应及单次网络读写各有 5 秒超时。解码工作线程全进程最多 6 个，停止后的在途读取可能等到返回或超时才释放名额。
 
+使用 `nsh/test` 访问本机测试流时，在 `open` 的选项中显式传入 `network: "live"`，同时为测试服务声明对应的 HTTP GET 权限。默认测试环境会拦截实际连接，返回 `Audio: connection restricted by host`。示例见 [Playground 窗口测试](Playground.test.tsx)。
+
 ### 观察播放进度
 
 - `state` 包含 `stopped`、`loading`、`buffering`、`playing`、`paused`、`ended` 和 `error`。`position` 和 `duration` 的单位为秒。顺序播放时长未知，`streaming` 为真。以 `seekable` 判断本地素材是否就绪。
