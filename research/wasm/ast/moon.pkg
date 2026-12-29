@@ -1,0 +1,15 @@
+import {
+  "moonbitlang/core/encoding/utf8",
+}
+
+options(
+  link: {
+    "wasm": { "export-memory-name": "memory", "heap-start-address": 196608 },
+    "wasm-gc": {
+      "export-memory-name": "memory",
+      "use-js-builtin-string": false,
+    },
+  },
+)
+
+pkgtype(kind: "foreign_library")
