@@ -172,3 +172,13 @@ fn rejects_imports_oversized_memory_and_runaway_start() {
     let err = WasmInstance::new(infinite.to_vec()).err().unwrap();
     assert!(err.contains("fuel"), "{err}");
 }
+
+#[test]
+fn simd_inside_numeric_export() {
+    // MoonBit's ordinary Wasm target also emits SIMD, even with scalar exports.
+    // (func (export "lane") (result i32)
+    //   (i32x4.extract_lane 0 (i32x4.splat (i32.const 42))))
+    let bytes = b"\0asm\x01\0\0\0\x01\x05\x01\x60\0\x01\x7f\x03\x02\x01\0\x07\x08\x01\x04lane\0\0\x0a\x0b\x01\x09\0\x41\x2a\xfd\x11\xfd\x1b\0\x0b";
+    let mut vm = WasmInstance::new(bytes.to_vec()).unwrap();
+    assert_eq!(vm.invoke("lane".into(), vec![]).unwrap(), Some(42.0));
+}
