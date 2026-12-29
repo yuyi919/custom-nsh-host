@@ -4,6 +4,7 @@ title: 逐项集成 VeloFiles 参考的五类文件能力
 status: To Do
 assignee: []
 created_date: '2026-12-29T17:37:27Z'
+updated_date: '2026-12-29T17:46:52Z'
 labels:
   - P2
   - files
@@ -11,6 +12,9 @@ dependencies:
   - TASK-5
 references:
   - playground/README.md
+documentation:
+  - research/NATIVE-MODULES.md
+  - backlog/decisions/decision-3 - 按最小文件能力独立实现-VeloFiles-参考功能.md
 priority: low
 ordinal: 11000
 ---

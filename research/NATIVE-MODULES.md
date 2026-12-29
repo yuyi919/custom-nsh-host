@@ -1,0 +1,57 @@
+# 终端、音频与文件能力的上游核对
+
+2026-12-29 UTC，TASK-5。宿主基线为 [主分支 ab80ef1](https://github.com/yuyi919/custom-nsh-host/commit/ab80ef1514bedbe9f6294c4f5487ffdee0dbd628) 和 [Playground b49c80c](https://github.com/yuyi919/custom-nsh-host/commit/b49c80cbed788f15d983bbd1fd3564d3659f50a0)。以下是实现前的源码快照，实际可用性还需核对所选宿主的 `native-modules.json`、测试和发布包。
+
+## 从历史基线到本轮快照
+
+| 仓库与默认分支提交 | 许可 | 本轮差异与影响 |
+| --- | --- | --- |
+| [longbridge/nsh](https://github.com/longbridge/nsh/tree/dcd8b2fd20ebf69ea1454f7a4f3f460971a03b3f) | Apache-2.0 | `Cargo.toml` 已为 0.11.1。终端模拟器、鼠标与权限都有变化。本仓保留已验证的 [0.10.0](https://github.com/longbridge/nsh/tree/138a434c038b0d7604eb8eaf82719aeb882629b2)，避免同时改变 CLI、字节码和运行时。 |
+| [minifish-org/nsh-ghostty](https://github.com/minifish-org/nsh-ghostty/tree/abefe553f2a4cd749d1f6fd1b678fcbf7803f6c7) | Apache-2.0 | 从 `43afd62` 升至 NSH 0.10，继续固定 ghostty-vt 0.9。新增 Kitty 图像和 TUI 更新，适合对照跨帧绘制和输入策略。Cargo 未开放发布。 |
+| [richerfu/nsh-ghostty](https://github.com/richerfu/nsh-ghostty/tree/1492f0ec0e0b9571fed60edb29b1f0e62c175d9f) | Apache-2.0，含 NOTICE | 从 `f5df58f` 升至 0.10.0。crates.io 的 0.10.0 包内 `.cargo_vcs_info.json` 与该提交相同。组件、无界面会话、按需 PTY 可独立考察。 |
+| [zsakvo/haiku](https://github.com/zsakvo/haiku/tree/2614c26c205f6ec45007bfa0fd05b1d7ee903c72/native/crates/haiku-audio) | 项目 GPLv3，音频 crate 为 GPL-3.0-or-later | 仍为 `2614c26`。仅阅读解码、输出与错误处理的分层。宿主独立实现，不移植 Haiku 代码。 |
+| [shixiaozhong/VeloFiles](https://github.com/shixiaozhong/VeloFiles/tree/44257cca63285314d57c0a47248a683c4661a73d) | MIT | 从 `ee527aa` 到本次提交，Git 移至 [plugins/git-integration](https://github.com/shixiaozhong/VeloFiles/tree/44257cca63285314d57c0a47248a683c4661a73d/plugins/git-integration)，独立进程使用插件协议。原生扩展已依赖 NSH 0.11.1，不能套用上一轮包数。 |
+
+## 实现决策和验证方向
+
+- **TASK-6 · 终端**。NSH 0.10 的 `nsh-base` 有基于 vte 的终端组件，`process` 提供管道。要获得 Ghostty 的终端状态和真实伪终端尺寸事件，选择 richerfu 的 Canvas 组件与会话，另由宿主管理 PTY。上游 PTY 接受任意程序，输出通过无界通道转发。宿主需要显式授权、输入输出背压及关闭回收。上游组件默认允许发送写剪贴板事件，Playground 显式关闭 clipboardWrite 和 clipboardRead，不自动响应 OSC 52。见 [ADR 1](../backlog/decisions/decision-1%20-%20保留-NSH-0.10-并按组件集成-Ghostty.md)。
+- **TASK-7 · 文件和网络播放**。内置 `Sound` 限制为短音效，`AudioPlayer` 支持普通流式播放。为统一连续混音，使用 Symphonia 0.5.5 的 WAV/PCM、MP3、FLAC、Ogg/Vorbis、AAC 和 ISO MP4 功能，配合 CPAL 0.18.2。Ogg 容器不意味着支持 Opus。网络测试要在响应结束前证明开始解码，覆盖不定长输入、停止、HTTP 错误和缓冲限制。无可定位来源时禁用跳转。播放必须分别检查音频和来源权限。
+- **TASK-8 · 连续性**。先用离线数据检查区间回绕、淡化首尾和跨块连续性，再验证实际设备回调。解码器延迟、补齐帧和素材本身的接缝可能造成可听差异，不能仅以“播放状态正常”判断无缝。见 [ADR 2](../backlog/decisions/decision-2%20-%20音频由同一个输出时钟驱动本地和网络播放.md)。
+- **TASK-9 · 文件工具**。以 Git 插件的仓库发现与状态、`ext/os-shell` 的位置与排序、`ext/disk-tree` 的统计、`ext/explorer-fs` 的文件和归档流程、`ext/file-preview` 和官方预览插件的格式分派作参考。保留独立、按需、有限额的绑定，写入只创建新文件。见 [ADR 3](../backlog/decisions/decision-3%20-%20按最小文件能力独立实现-VeloFiles-参考功能.md)。
+
+本仓 [QuickSearch](../quick-search/README.md) 的基线继续使用原提交。上游 `apps.rs` 现以虚拟工具和启动辅助为主，`matcher.rs` 有匹配条件重写，`pinyin_util.rs` 与基线相同。整目录覆盖会丢失现有快捷方式枚举行为，还会引入不需要的服务和全盘索引。
+
+## 下一次如何复查
+
+在独立参考副本中运行下列命令，取回默认分支，不改动现有工作树。把 BASE 换成上表对应的完整提交，按需调整路径。
+
+```sh
+git ls-remote --symref origin HEAD
+git fetch --no-tags origin HEAD
+git log -1 --format='%H %cI %s' FETCH_HEAD
+git diff --stat "$BASE" FETCH_HEAD -- Cargo.toml Cargo.lock LICENSE LICENSE-APACHE NOTICE native src crates ext plugins
+git diff "$BASE" FETCH_HEAD -- ext/quick-search/src/apps.rs ext/quick-search/src/matcher.rs ext/quick-search/src/pinyin_util.rs
+```
+
+同时检查 `Cargo.lock` 的包来源、发布 crate 的校验值和 VCS 提交。核对 `nsh-core` 和 `nsh-base` 是否解析到同一份 0.10 源码，确认没有为组件单独引入 GPU 栈。libghostty-vt 1.0.1 的源码及 Zig 依赖包均由 ghostty-vt-sys 的 `GHOSTTY.lock` 校验，Linux 和 Windows MSVC 上凡链接本库的构建都需要 Zig 0.17.0，包括 CLI、Native、GPUI 和独立测试。应用开发者只需预构建。升级时另行核对许可证、终端注册、流式读写与各平台打包。
+
+## 构建和分发检查
+
+- `nsh-ghostty` 0.10.0 的 crate 校验值为 `12febb1fc05f4a7d6f3a13e445cdb5475a9b061a741110d0a101bd8765fc8aac`。其 NOTICE 和 Apache-2.0 许可随包保留。以锁中 `ghostty-vt` 和 `ghostty-vt-sys` 的包元数据为准，这两份 0.9.0 绑定标为 Apache-2.0，底层 libghostty-vt 和 portable-pty 为 MIT。
+- CPAL 为 Apache-2.0。Symphonia 0.5.5 系列为 MPL-2.0。发布时附许可和锁中实际使用的未修改源码下载地址。若改动 MPL 文件，需提供与发行版相符的源文件。
+- 初次探针在 Linux x64 使用 Rust 1.100.1、Zig 0.17.0 和 0.10.0 的共享核心，打开上游 `pty` 做兼容对照。最终配置关闭上游的 `pty`，直接依赖 portable-pty。对照探针不构成宿主验收。
+
+集成后，在仓库根目录核对实际链接配置。运行前安装本地构建所需的原生库，版本可对照 [CI](../.github/workflows/hosts.yml)。
+
+```sh
+python3 prepare.py
+cargo tree --manifest-path native/Cargo.toml --locked -e normal -p nsh-ghostty --depth 1
+cargo tree --manifest-path native/Cargo.toml --locked -e features -i portable-pty
+cargo test --manifest-path native/Cargo.toml --locked
+```
+
+第一份依赖树应列出来自宿主源码的 nsh-core 与 nsh-base，同一层不应出现 wgpu 或 portable-pty。第二份应从宿主指向 portable-pty。最后还要用同一份构建的原生窗口测试真实导入、设备与权限，不能仅凭独立 crate 编译通过推断宿主运行结果。
+
+本轮独立依赖解析在 Linux x64、Windows x64 MSVC 和 macOS ARM64 均得到相同的直接依赖。关闭默认特性的 nsh-ghostty 0.10.0 使用 ghostty-vt 0.9.0+ghostty-vt.1.0.1、本仓两份 NSH 0.10.0 源码、serde_json 与 unicode-width。portable-pty 0.9.0 由宿主直接选择。这里是三种目标的 Cargo 解析结果，窗口验收按各功能任务另记。
+
+独立审查要求保留以下检查。终端对照 NSH 子进程的环境变量白名单。网络启用单次读取超时，重定向必须逐跳验证或拒绝。Symphonia 启用 `enable_gapless` 时不再手动重复裁剪已经处理的 MP3 和 Vorbis 样本。不可定位的 MP4 流需要可先读取初始化信息，常见前提是 `moov` 位于 `mdat` 之前。

@@ -4,6 +4,7 @@ title: 让 Native 和 Playground 播放本地及在线音频
 status: To Do
 assignee: []
 created_date: '2026-12-29T17:37:07Z'
+updated_date: '2026-12-29T17:46:50Z'
 labels:
   - P0
   - audio
@@ -11,6 +12,9 @@ dependencies:
   - TASK-5
 references:
   - playground/README.md
+documentation:
+  - research/NATIVE-MODULES.md
+  - backlog/decisions/decision-2 - 音频由同一个输出时钟驱动本地和网络播放.md
 priority: high
 ordinal: 7000
 ---

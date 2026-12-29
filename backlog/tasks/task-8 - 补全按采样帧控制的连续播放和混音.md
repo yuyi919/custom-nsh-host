@@ -4,6 +4,7 @@ title: 补全按采样帧控制的连续播放和混音
 status: To Do
 assignee: []
 created_date: '2026-12-29T17:37:26Z'
+updated_date: '2026-12-29T17:46:51Z'
 labels:
   - P1
   - audio
@@ -11,6 +12,9 @@ dependencies:
   - TASK-7
 references:
   - playground/README.md
+documentation:
+  - research/NATIVE-MODULES.md
+  - backlog/decisions/decision-2 - 音频由同一个输出时钟驱动本地和网络播放.md
 priority: medium
 ordinal: 10000
 ---

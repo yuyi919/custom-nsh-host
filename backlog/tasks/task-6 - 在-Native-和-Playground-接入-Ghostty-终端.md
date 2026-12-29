@@ -4,6 +4,7 @@ title: 在 Native 和 Playground 接入 Ghostty 终端
 status: To Do
 assignee: []
 created_date: '2026-12-29T17:37:07Z'
+updated_date: '2026-12-29T17:46:49Z'
 labels:
   - P0
   - ghostty
@@ -11,6 +12,9 @@ dependencies:
   - TASK-5
 references:
   - playground/README.md
+documentation:
+  - research/NATIVE-MODULES.md
+  - backlog/decisions/decision-1 - 保留-NSH-0.10-并按组件集成-Ghostty.md
 priority: high
 ordinal: 6000
 ---
