@@ -53,12 +53,32 @@ impl Track {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Region {
+    start: usize,
+    end: usize,
+}
+
+struct Fade {
+    length: usize,
+    done: usize,
+}
+
 pub(super) struct Mixer {
     pub rate: u32,
     pub track: Option<Track>,
     pub paused: bool,
     pub volume: f32,
+    pub effects: super::effects::Effects,
     peak: f32,
+    region: Option<Region>,
+    wraps: u32,
+    queued: Option<Track>,
+    // Hand the last potentially large clip back to the control thread for release.
+    retired: Option<Track>,
+    fade: Option<Fade>,
+    crossfade: f64,
+    track_id: u32,
 }
 
 impl Mixer {
@@ -68,12 +88,32 @@ impl Mixer {
             track: None,
             paused: false,
             volume: 0.65,
+            effects: super::effects::Effects::new(rate),
             peak: 0.,
+            region: None,
+            wraps: 0,
+            queued: None,
+            retired: None,
+            fade: None,
+            crossfade: 2.,
+            track_id: 0,
         }
+    }
+    pub fn configure(&mut self, rate: u32) {
+        self.rate = rate;
+        self.effects.change_rate(rate);
     }
     pub fn replace(&mut self, asset: Option<Arc<Asset>>) -> Option<Track> {
         self.paused = false;
         self.peak = 0.;
+        self.clear_loop();
+        self.effects.clear();
+        self.queued = None;
+        self.retired = None;
+        self.fade = None;
+        if asset.is_some() {
+            self.track_id = self.track_id.wrapping_add(1);
+        }
         std::mem::replace(&mut self.track, asset.map(Track::new))
     }
     pub fn volume(&mut self, value: f64) -> Result<(), String> {
@@ -83,17 +123,36 @@ impl Mixer {
         self.volume = value as f32;
         Ok(())
     }
-    pub fn seek(&mut self, seconds: f64) -> Result<(), String> {
-        let track = self.track.as_mut().ok_or("Audio: no track")?;
-        let samples = track
+    fn editable(&self) -> Result<(), String> {
+        if self.fade.is_some() {
+            return Err("Audio: crossfade in progress".into());
+        }
+        Ok(())
+    }
+    fn clip(&self) -> Result<&[Frame], String> {
+        self.track
+            .as_ref()
+            .ok_or("Audio: no track")?
             .asset
             .samples()
-            .ok_or("Audio: can only seek a decoded local clip")?;
-        let frame = seconds * self.rate as f64;
-        if !(0.0..=samples.len() as f64 + 1e-6).contains(&frame) {
+            .ok_or_else(|| "Audio: a decoded local clip is required".into())
+    }
+    fn frame(&self, seconds: f64) -> Result<usize, String> {
+        let length = self.clip()?.len();
+        let pos = seconds * self.rate as f64;
+        if !(0.0..=length as f64 + 1e-6).contains(&pos) {
             return Err("Audio: position outside track".into());
         }
-        track.at = frame.round() as usize;
+        Ok(pos.round() as usize)
+    }
+    pub fn seek(&mut self, seconds: f64) -> Result<(), String> {
+        self.editable()?;
+        let at = self.frame(seconds)?;
+        if self.region.is_some_and(|r| !(r.start..r.end).contains(&at)) {
+            self.clear_loop();
+        }
+        self.track.as_mut().unwrap().at = at;
+        self.effects.clear();
         self.peak = 0.;
         Ok(())
     }
@@ -107,23 +166,160 @@ impl Mixer {
                 return Err("Audio: reopen an ended stream".into());
             }
             current.at = 0;
+            self.effects.clear();
         }
         self.paused = false;
         Ok(())
     }
-    /// No I/O, allocation, blocking lock or JS callbacks from this path.
-    pub fn next(&mut self) -> Frame {
-        if self.paused {
-            return [0.; 2];
-        }
-        let Some(frame) = self.track.as_mut().and_then(|track| track.take(self.rate)) else {
-            return [0.; 2];
-        };
-        let out = frame.map(|s| (s * self.volume).clamp(-1., 1.));
-        self.peak = self.peak.max(out[0].abs()).max(out[1].abs());
-        out
+    pub fn loop_all(&mut self) -> Result<(), String> {
+        let end = self.clip()?.len();
+        self.set_region(0, end)
     }
+    pub fn loop_range(&mut self, a: f64, b: f64) -> Result<(), String> {
+        let start = self.frame(a)?;
+        let end = self.frame(b)?;
+        self.set_region(start, end)
+    }
+    fn set_region(&mut self, start: usize, end: usize) -> Result<(), String> {
+        self.editable()?;
+        if start >= end {
+            return Err("Audio: loop must span at least one frame".into());
+        }
+        let track = self.track.as_mut().ok_or("Audio: no track")?;
+        if !(start..end).contains(&track.at) {
+            track.at = start;
+            self.effects.clear();
+        }
+        self.region = Some(Region { start, end });
+        self.wraps = 0;
+        Ok(())
+    }
+    pub fn clear_loop(&mut self) {
+        self.region = None;
+        self.wraps = 0;
+    }
+    pub fn set_crossfade(&mut self, seconds: f64) -> Result<(), String> {
+        self.editable()?;
+        if !(0.0..=30.0).contains(&seconds) {
+            return Err("Audio: crossfade must be 0 to 30 seconds".into());
+        }
+        self.crossfade = seconds;
+        Ok(())
+    }
+    pub fn can_queue(&self) -> Result<(), String> {
+        self.editable()?;
+        self.clip()?;
+        Ok(())
+    }
+    pub fn queue(&mut self, asset: Arc<Asset>) -> Result<(), String> {
+        self.can_queue()?;
+        if asset.queue.is_some() {
+            return Err("Audio: streams cannot be preloaded".into());
+        }
+        self.retired = None;
+        self.queued = Some(Track::new(asset));
+        Ok(())
+    }
+    pub fn clear_queue(&mut self) -> Result<(), String> {
+        self.editable()?;
+        self.queued = None;
+        Ok(())
+    }
+    fn promote(&mut self) {
+        self.retired = std::mem::replace(&mut self.track, self.queued.take());
+        self.track_id = self.track_id.wrapping_add(1);
+        self.fade = None;
+        self.clear_loop();
+    }
+    fn ready(&self) -> Option<usize> {
+        self.queued
+            .as_ref()?
+            .asset
+            .samples()
+            .map(|v| v.len())
+            .filter(|n| *n > 0)
+    }
+    fn remaining(&self) -> Option<usize> {
+        let track = self.track.as_ref()?;
+        Some(track.asset.samples()?.len().saturating_sub(track.at))
+    }
+    fn overlap(&self, length: usize) -> usize {
+        ((self.rate as f64 * self.crossfade).round() as usize).min(length)
+    }
+    fn start_fade(&mut self, length: usize) {
+        self.clear_loop();
+        if length == 0 {
+            self.promote();
+        } else {
+            self.fade = Some(Fade { length, done: 0 });
+        }
+    }
+    pub fn transition(&mut self) -> Result<(), String> {
+        self.editable()?;
+        let ready = self.ready().ok_or("Audio: next clip is not ready")?;
+        let left = self
+            .remaining()
+            .ok_or("Audio: decoded local clip required")?;
+        self.start_fade(left.min(self.overlap(ready)));
+        Ok(())
+    }
+
+    /// No I/O, memory allocation or JS callbacks here. None is a stopped or
+    /// waiting transport, distinct from an actual all-zero PCM frame.
+    pub fn pull(&mut self) -> Option<Frame> {
+        if self.paused {
+            return None;
+        }
+        if self.region.is_none()
+            && self.fade.is_none()
+            && let Some(ready) = self.ready()
+            && let Some(left) = self.remaining()
+            && left <= self.overlap(ready)
+        {
+            self.start_fade(left);
+        }
+        let track = self.track.as_mut()?;
+        let mut frame = track.take(self.rate)?;
+        if let Some(r) = self.region
+            && track.at == r.end
+        {
+            track.at = r.start;
+            self.wraps = self.wraps.saturating_add(1);
+        }
+        if let Some(fade) = &mut self.fade {
+            // Both lengths were bounded by the two ready PCM slices. The
+            // endpoints are exact even for a one-frame overlap.
+            let incoming = self.queued.as_mut()?.take(self.rate)?;
+            if fade.done + 1 == fade.length {
+                frame = incoming;
+                self.promote();
+            } else {
+                if fade.done > 0 {
+                    let phase =
+                        fade.done as f32 / (fade.length - 1) as f32 * std::f32::consts::FRAC_PI_2;
+                    let (fade_in, fade_out) = phase.sin_cos();
+                    for i in 0..2 {
+                        frame[i] = frame[i] * fade_out + incoming[i] * fade_in;
+                    }
+                }
+                fade.done += 1;
+            }
+        }
+        let out = self
+            .effects
+            .process(frame)
+            .map(|v| (v * self.volume).clamp(-1., 1.));
+        self.peak = self.peak.max(out[0].abs()).max(out[1].abs());
+        Some(out)
+    }
+    #[cfg(test)]
+    pub fn next(&mut self) -> Frame {
+        self.pull().unwrap_or([0.; 2])
+    }
+
     pub fn status(&mut self) -> AudioStatus {
+        self.retired = None;
+        let rate = self.rate.max(1) as f64;
         let mut status = AudioStatus {
             state: "stopped".into(),
             error: String::new(),
@@ -135,9 +331,43 @@ impl Mixer {
             rate: self.rate,
             seekable: false,
             streaming: false,
+            track_id: self.track_id,
+            looping: self.region.is_some(),
+            loop_count: self.wraps,
+            loop_start: self.region.map_or(0., |r| r.start as f64 / rate),
+            loop_end: self.region.map_or(0., |r| r.end as f64 / rate),
+            queue_state: "empty".into(),
+            queue_error: String::new(),
+            next_duration: 0.,
+            crossfade: self.crossfade,
+            transitioning: self.fade.is_some(),
+            fade_progress: self
+                .fade
+                .as_ref()
+                .map_or(0., |f| f.done as f64 / f.length as f64),
+            mix: self.effects.settings,
+            output_buffered: 0.,
         };
+        if let Some(next) = &self.queued {
+            status.queue_state = if let Some(err) = next.asset.error() {
+                status.queue_error = err.to_owned();
+                "error"
+            } else if let Some(samples) = next.asset.samples() {
+                status.next_duration = samples.len() as f64 / rate;
+                if samples.is_empty() {
+                    status.queue_error = "Audio: empty clip".into();
+                    "error"
+                } else if self.fade.is_some() {
+                    "fading"
+                } else {
+                    "ready"
+                }
+            } else {
+                "loading"
+            }
+            .into();
+        }
         if let Some(track) = &self.track {
-            let rate = self.rate as f64;
             status.position = track.at as f64 / rate;
             if let Some(q) = &track.asset.queue {
                 status.streaming = true;
@@ -150,11 +380,13 @@ impl Mixer {
             status.state = if let Some(err) = track.asset.error() {
                 status.error = err.to_owned();
                 "error"
-            } else if track.finished() {
+            } else if track.finished()
+                && !matches!(status.queue_state.as_str(), "loading" | "ready")
+            {
                 "ended"
             } else if self.paused {
                 "paused"
-            } else if !status.streaming && !status.seekable {
+            } else if (!status.streaming && !status.seekable) || track.finished() {
                 "loading"
             } else if status.streaming && track.buffering {
                 "buffering"
@@ -166,7 +398,6 @@ impl Mixer {
         status
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,10 +1,12 @@
 //! A desktop audio deck. Nothing is opened until an explicit play request.
 mod decode;
 mod device;
+mod effects;
 mod mixer;
 mod source;
 
 use device::{Output, Shared};
+use effects::AudioMix;
 use mixer::Mixer;
 use nsh_core::prelude::*;
 use source::{Asset, Input};
@@ -25,6 +27,20 @@ pub struct AudioStatus {
     pub rate: u32,
     pub seekable: bool,
     pub streaming: bool,
+    pub track_id: u32,
+    pub looping: bool,
+    pub loop_start: f64,
+    pub loop_end: f64,
+    pub loop_count: u32,
+    pub queue_state: String,
+    pub queue_error: String,
+    pub next_duration: f64,
+    pub crossfade: f64,
+    pub transitioning: bool,
+    pub fade_progress: f64,
+    pub mix: AudioMix,
+    /// Seconds of rendered audio waiting for the device callback.
+    pub output_buffered: f64,
 }
 
 /// Lazy audio player. Call dispose() when leaving the page.
@@ -53,7 +69,15 @@ impl AudioDeck {
         };
         let rate = self.lock()?.rate;
         let asset = Asset::start(input, rate, streaming)?;
-        let previous = self.lock()?.replace(Some(asset));
+        let previous = {
+            let mut mixer = self.lock()?;
+            let previous = mixer.replace(Some(asset));
+            if let Some(output) = &self.output {
+                output.flush();
+                output.pause(false);
+            }
+            previous
+        };
         drop(previous);
         if candidate.is_some() {
             self.output = candidate;
@@ -96,22 +120,90 @@ impl AudioDeck {
         if mixer.track.is_none() {
             return Err("Audio: no track".into());
         }
+        if let Some(output) = &self.output {
+            output.pause(true);
+        }
         mixer.paused = true;
         Ok(())
     }
     /// Resume paused playback, or replay a finished local clip.
     pub fn resume(&self) -> Result<(), String> {
-        self.lock()?.resume()
+        let mut mixer = self.lock()?;
+        if mixer.paused && self.output.as_ref().is_some_and(|o| o.pending() > 0) {
+            mixer.paused = false;
+        } else {
+            mixer.resume()?;
+        }
+        if let Some(output) = &self.output {
+            output.pause(false);
+        }
+        Ok(())
     }
     /// Jump within a decoded file, in seconds.
     pub fn seek(&self, seconds: f64) -> Result<(), String> {
-        self.lock()?.seek(seconds)
+        let mut mixer = self.lock()?;
+        mixer.seek(seconds)?;
+        if let Some(output) = &self.output {
+            output.flush();
+        }
+        Ok(())
     }
     /// Linear output gain from 0 to 1.
     pub fn set_volume(&self, volume: f64) -> Result<(), String> {
         self.lock()?.volume(volume)
     }
-    /// Cancel the active decoder and release the device.
+    /// Repeat a complete, decoded local clip.
+    pub fn loop_all(&self) -> Result<(), String> {
+        self.lock()?.loop_all()
+    }
+    /// Set a sample-rounded loop in seconds, inclusive start and exclusive end.
+    pub fn set_loop(&self, start: f64, end: f64) -> Result<(), String> {
+        let mut mix = self.lock()?;
+        let old = mix.track.as_ref().map(|t| t.at);
+        mix.loop_range(start, end)?;
+        if old != mix.track.as_ref().map(|t| t.at)
+            && let Some(output) = &self.output
+        {
+            output.flush();
+        }
+        Ok(())
+    }
+    /// End looping without interrupting the current pass.
+    pub fn clear_loop(&self) -> Result<(), String> {
+        self.lock()?.clear_loop();
+        Ok(())
+    }
+    /// Preload a second local clip on an independent decoder. Replaces any pending item.
+    pub fn queue_file(&mut self, sys: System, path: String) -> Result<(), String> {
+        self.check_output();
+        let input = Input::file(&sys, &path)?;
+        let mut mixer = self.lock()?;
+        mixer.can_queue()?;
+        let asset = Asset::start(input, mixer.rate, false)?;
+        mixer.queue(asset)
+    }
+    /// Release the pending clip before a transition starts.
+    pub fn clear_queue(&self) -> Result<(), String> {
+        self.lock()?.clear_queue()
+    }
+    /// Equal-power overlap in seconds (0 to 30). Zero joins the clips directly.
+    pub fn set_crossfade(&self, seconds: f64) -> Result<(), String> {
+        self.lock()?.set_crossfade(seconds)
+    }
+    /// Start a ready transition now. Explicit transitions take precedence over a loop.
+    pub fn transition(&self) -> Result<(), String> {
+        self.lock()?.transition()
+    }
+    /// Replace all stereo and echo parameters atomically.
+    pub fn set_mix(&self, settings: AudioMix) -> Result<(), String> {
+        self.lock()?.effects.set(settings)
+    }
+    /// Restore the original stereo signal and clear echoes without changing volume.
+    pub fn reset_mix(&self) -> Result<(), String> {
+        self.lock()?.effects.reset();
+        Ok(())
+    }
+    /// Cancel both decoders and release the device.
     pub fn stop(&mut self) {
         let old = self
             .mix
@@ -125,8 +217,14 @@ impl AudioDeck {
     /// Snapshot of the output clock and peak since the preceding snapshot.
     pub fn status(&mut self) -> Result<AudioStatus, String> {
         self.check_output();
-        let mut status = self.lock()?.status();
-        if self.output.is_none() {
+        let mut mix = self.lock()?;
+        let mut status = mix.status();
+        if let Some(output) = &self.output {
+            status.output_buffered = output.pending() as f64 / mix.rate as f64;
+            if status.state == "ended" && status.output_buffered > 0. {
+                status.state = if mix.paused { "paused" } else { "playing" }.into();
+            }
+        } else {
             status.rate = 0;
         }
         if self.device_error {
@@ -144,3 +242,6 @@ impl Drop for AudioDeck {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod continuity;

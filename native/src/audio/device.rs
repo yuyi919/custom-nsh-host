@@ -1,31 +1,141 @@
-use super::mixer::Mixer;
+use super::{Frame, mixer::Mixer};
 use cpal::{
     Device, ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
+use crossbeam_queue::ArrayQueue;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, AtomicUsize, Ordering},
 };
+use std::thread;
 use std::time::{Duration, Instant};
 
 pub(super) type Shared = Arc<Mutex<Mixer>>;
 
+// The CPAL callback never locks the transport, allocates, or calls JavaScript.
+// A bounded queue decouples its deadline from UI status reads and decoder work.
+struct Frames {
+    data: ArrayQueue<Frame>,
+    target: AtomicUsize,
+    paused: AtomicBool,
+    ready: AtomicBool,
+    stop: AtomicBool,
+}
+impl Frames {
+    fn new(rate: usize) -> Self {
+        Self {
+            data: ArrayQueue::new(rate / 2),
+            target: AtomicUsize::new(rate / 40),
+            paused: AtomicBool::new(false),
+            ready: AtomicBool::new(false),
+            stop: AtomicBool::new(false),
+        }
+    }
+    fn flush(&self) {
+        self.ready.store(false, Ordering::Release);
+        while self.data.pop().is_some() {}
+    }
+    fn render(&self, mix: &Shared) {
+        while !self.stop.load(Ordering::Acquire) {
+            let target = self.target.load(Ordering::Relaxed);
+            let available = target.saturating_sub(self.data.len());
+            let mut idle = available == 0;
+            if available != 0 && !self.paused.load(Ordering::Acquire) {
+                let Ok(mut mixer) = mix.lock() else { return };
+                for _ in 0..available.min(256) {
+                    let Some(frame) = mixer.pull() else {
+                        idle = true;
+                        break;
+                    };
+                    // Single producer, the callback can only free more space.
+                    if self.data.push(frame).is_err() {
+                        return;
+                    }
+                }
+                if self.data.len() >= target || (idle && !self.data.is_empty()) {
+                    self.ready.store(true, Ordering::Release);
+                }
+            } else if self.paused.load(Ordering::Acquire) {
+                idle = true;
+            }
+            if idle {
+                thread::park_timeout(Duration::from_millis(
+                    if self.data.is_empty() || self.paused.load(Ordering::Relaxed) {
+                        5
+                    } else {
+                        1
+                    },
+                ));
+            }
+        }
+    }
+    fn consume<T: SizedSample + FromSample<f32>>(
+        &self,
+        data: &mut [T],
+        channels: usize,
+        rate: usize,
+    ) {
+        let block = data.len() / channels;
+        let target = (block * 2 + rate / 100).clamp(rate / 50, self.data.capacity());
+        self.target.store(target, Ordering::Relaxed);
+        if !self.ready.load(Ordering::Acquire) || self.paused.load(Ordering::Acquire) {
+            data.fill(T::from_sample(0.));
+            return;
+        }
+        for frame in data.chunks_exact_mut(channels) {
+            let [left, right] = self.data.pop().unwrap_or([0.; 2]);
+            if channels == 1 {
+                frame[0] = sample((left + right) * 0.5);
+            } else {
+                frame[0] = sample(left);
+                frame[1] = sample(right);
+                frame[2..].fill(T::from_sample(0.));
+            }
+        }
+    }
+}
 pub(super) struct Output {
+    frames: Arc<Frames>,
+    renderer: Option<thread::JoinHandle<()>>,
     _stream: Stream,
     failed: Arc<AtomicBool>,
     ticks: Arc<AtomicUsize>,
     last_tick: usize,
     last_output: Instant,
 }
+impl Drop for Output {
+    fn drop(&mut self) {
+        self.frames.stop.store(true, Ordering::Release);
+        if let Some(render) = self.renderer.take() {
+            render.thread().unpark();
+            let _ = render.join();
+        }
+    }
+}
 impl Output {
+    pub fn pending(&self) -> usize {
+        self.frames.data.len()
+    }
+    pub fn flush(&self) {
+        self.frames.flush();
+    }
+    pub fn pause(&self, paused: bool) {
+        self.frames.paused.store(paused, Ordering::Release);
+        if let Some(render) = &self.renderer {
+            render.thread().unpark();
+        }
+    }
+
     pub fn failed(&mut self) -> bool {
         let ticks = self.ticks.load(Ordering::Relaxed);
         if self.last_tick != ticks {
             self.last_tick = ticks;
             self.last_output = Instant::now();
         }
-        self.failed.load(Ordering::Acquire) || self.last_output.elapsed() > Duration::from_secs(5)
+        self.renderer.as_ref().is_none_or(|v| v.is_finished())
+            || self.failed.load(Ordering::Acquire)
+            || self.last_output.elapsed() > Duration::from_secs(5)
     }
 }
 
@@ -45,25 +155,15 @@ fn stream<T: SizedSample + FromSample<f32>>(
     let signal = failed.clone();
     let ticks = Arc::new(AtomicUsize::new(0));
     let tick = ticks.clone();
+    let rate = config.sample_rate as usize;
+    let frames = Arc::new(Frames::new(rate));
+    let fifo = frames.clone();
     let stream = device
         .build_output_stream(
             config,
             move |data: &mut [T], _| {
                 tick.fetch_add(1, Ordering::Relaxed);
-                let Ok(mut mix) = mix.try_lock() else {
-                    data.fill(T::from_sample(0.));
-                    return;
-                };
-                for frame in data.chunks_exact_mut(channels) {
-                    let [left, right] = mix.next();
-                    if channels == 1 {
-                        frame[0] = sample((left + right) * 0.5);
-                    } else {
-                        frame[0] = sample(left);
-                        frame[1] = sample(right);
-                        frame[2..].fill(T::from_sample(0.));
-                    }
-                }
+                fifo.consume(data, channels, rate);
             },
             move |error| {
                 // ALSA can recover from underruns and transient avail_delay
@@ -82,7 +182,14 @@ fn stream<T: SizedSample + FromSample<f32>>(
         )
         .map_err(|e| format!("Audio: cannot open output ({:?})", e.kind()))?;
     stream.play().map_err(|_| "Audio: cannot start output")?;
+    let output = frames.clone();
+    let renderer = thread::Builder::new()
+        .name("nsh-audio-mix".into())
+        .spawn(move || output.render(&mix))
+        .map_err(|_| "Audio: cannot start mixer")?;
     Ok(Output {
+        frames,
+        renderer: Some(renderer),
         _stream: stream,
         failed,
         ticks,
@@ -103,7 +210,9 @@ pub(super) fn open(mix: Shared) -> Result<Output, String> {
     if !(8000..=384000).contains(&config.sample_rate) || config.channels == 0 {
         return Err("Audio: invalid output configuration".into());
     }
-    mix.lock().map_err(|_| "Audio: mixer unavailable")?.rate = config.sample_rate;
+    mix.lock()
+        .map_err(|_| "Audio: mixer unavailable")?
+        .configure(config.sample_rate);
     macro_rules! dispatch{
         ($($name:ident:$ty:ty),*)=>{match format {
             $(SampleFormat::$name=>stream::<$ty>(&device,config,mix),)*
@@ -118,4 +227,41 @@ fn full_scale_i24_never_wraps_the_sign() {
     assert_eq!(sample::<cpal::I24>(1.0).inner(), 8_388_607);
     assert_eq!(sample::<cpal::I24>(-1.0).inner(), -8_388_608);
     assert_eq!(sample::<cpal::U24>(1.0).inner(), 16_777_215);
+}
+
+#[test]
+fn callback_keeps_rendered_frames_while_control_lock_is_busy() {
+    let mix = Arc::new(Mutex::new(Mixer::new(8000)));
+    {
+        let mut engine = mix.lock().unwrap();
+        engine.volume(1.).unwrap();
+        engine.replace(Some(super::Asset::clip(vec![[0.25, -0.5], [-0.25, 0.5]])));
+        engine.loop_all().unwrap();
+    }
+    let frames = Arc::new(Frames::new(8000));
+    let cloned = frames.clone();
+    let controller = mix.clone();
+    let worker = thread::spawn(move || cloned.render(&controller));
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !frames.ready.load(Ordering::Acquire) {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(1));
+    }
+    {
+        let _control = mix.lock().unwrap();
+        let mut stereo = [0f32; 128];
+        frames.consume(&mut stereo, 2, 8000);
+        for pair in stereo.chunks_exact(4) {
+            assert_eq!(pair, [0.25, -0.5, -0.25, 0.5]);
+        }
+        let pending = frames.data.len();
+        frames.paused.store(true, Ordering::Release);
+        frames.consume(&mut stereo, 2, 8000);
+        assert_eq!(stereo, [0.; 128]);
+        assert_eq!(pending, frames.data.len());
+        frames.flush();
+        assert_eq!(frames.data.len(), 0);
+        frames.stop.store(true, Ordering::Release);
+    }
+    worker.join().unwrap();
 }

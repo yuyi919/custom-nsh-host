@@ -319,3 +319,17 @@ fn https_validates_the_chain_before_streaming() {
     assert_eq!(count, 16000);
     assert!(server.wait().unwrap().success());
 }
+
+#[cfg(test)]
+impl Asset {
+    pub(super) fn fixture(stream: bool, failure: Option<&str>) -> Arc<Self> {
+        let asset = Self::new(8000, stream);
+        if let Some(err) = failure {
+            asset.result.set(Err(err.into())).unwrap();
+        }
+        Arc::new(asset)
+    }
+    pub(super) fn cancelled(&self) -> &AtomicBool {
+        &self.cancel
+    }
+}

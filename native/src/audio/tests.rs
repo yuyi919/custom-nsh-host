@@ -249,6 +249,7 @@ fn local_clip_and_sequential_file_finish() {
 #[test]
 #[ignore = "requires a configured output device or a dedicated virtual sink"]
 fn output_callback_advances_while_online_response_is_open() {
+    let _device = OUTPUT.lock().unwrap();
     let mut deck = AudioDeck::new();
     let path = sample("device");
     let mut sys = System::default();
@@ -410,5 +411,91 @@ fn common_file_formats_decode_at_device_rate() {
         if ext == "mp3" || ext == "flac" {
             assert_eq!(frames, 96_000, "{ext} gapless trim")
         }
+    }
+}
+
+static OUTPUT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[test]
+#[ignore = "requires a configured output device or a dedicated virtual sink"]
+fn output_loop_reload_and_transition() {
+    let _device = OUTPUT.lock().unwrap();
+    let mut deck = AudioDeck::new();
+    let first = sample("loop-a");
+    let next = sample("loop-b");
+    let mut sys = System::default();
+    Arc::make_mut(&mut sys.access).declared.fs.read =
+        vec![first.0.parent().unwrap().to_string_lossy().into_owned()];
+    deck.play_file(sys.clone(), first.0.to_string_lossy().into_owned())
+        .unwrap();
+    wait(|| deck.status().unwrap().seekable);
+    let current = deck.status().unwrap().track_id;
+    deck.set_loop(0.05, 0.25).unwrap();
+    deck.set_mix(AudioMix {
+        pan: -0.3,
+        width: 0.8,
+        cutoff: 2300.,
+        delay_ms: 48.,
+        feedback: 0.35,
+        wet: 0.3,
+    })
+    .unwrap();
+    let mut invalid = System::default();
+    Arc::make_mut(&mut invalid.access).declared.audio = false;
+    assert!(
+        deck.queue_file(invalid, next.0.to_string_lossy().into_owned())
+            .is_err()
+    );
+    assert_eq!(deck.status().unwrap().queue_state, "empty");
+    let bad = tempfile::NamedTempFile::new().unwrap();
+    deck.queue_file(sys.clone(), bad.path().to_string_lossy().into_owned())
+        .unwrap();
+    wait(|| deck.status().unwrap().queue_state == "error");
+    assert_eq!(deck.status().unwrap().state, "playing");
+    deck.queue_file(sys, next.0.to_string_lossy().into_owned())
+        .unwrap();
+    deck.set_crossfade(0.2).unwrap();
+    wait(|| {
+        let s = deck.status().unwrap();
+        assert_eq!(s.track_id, current);
+        s.queue_state == "ready" && s.loop_count >= 3
+    });
+    deck.pause().unwrap();
+    deck.transition().unwrap();
+    let info = deck.status().unwrap();
+    assert_eq!(info.state, "paused");
+    assert!(info.transitioning && !info.looping && info.mix.wet > 0.);
+    deck.resume().unwrap();
+    wait(|| deck.status().unwrap().track_id != current);
+    let info = deck.status().unwrap();
+    assert_eq!(info.queue_state, "empty");
+    assert_eq!(info.state, "playing");
+    assert!(info.position >= 0.1999);
+    assert!(info.output_buffered <= 0.5);
+    deck.reset_mix().unwrap();
+    assert_eq!(deck.status().unwrap().mix, AudioMix::default());
+    deck.stop();
+    assert_eq!(deck.status().unwrap().rate, 0);
+}
+
+#[test]
+fn deck_advanced_declarations() {
+    let json = crate::describe_host(&[crate::registry()]);
+    for s in [
+        "setLoop(",
+        "loopAll(",
+        "clearLoop(",
+        "queueFile(",
+        "clearQueue(",
+        "setCrossfade(",
+        "transition(",
+        "setMix(",
+        "resetMix(",
+        "AudioMix",
+        "loopCount: number",
+        "queueError: string",
+        "outputBuffered: number",
+    ] {
+        assert!(json.contains(s), "Missing SDK entry {s}");
     }
 }
