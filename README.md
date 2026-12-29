@@ -12,6 +12,32 @@
 - 应用可按包名直接导入上述模块。官方 CLI 不会自动从定制宿主生成这些入口。类型检查通过后仍需在对应 Native 实测调用，Windows 才提供 QuickSearch。
 - [选择逻辑](sdk/lib/runtime.mjs) 遇到显式 `NSH_BIN`、`NSH_BACKEND=cli`、需本地 Rust 构建的应用或依赖锁信息不足时跳过适配。自动下载仅适用于索引内的 Native 平台，CI 需设 `NSH_USE_PREBUILT=1`。显式 `NSH_HOST_DIR` 使用本地布局，跳过下载和入口生成，GPUI 还需目录内有 CLI。
 
+## Wasm 实验接口
+
+需要本分支的 SDK 和包含 `WasmInstance` 的 Native 宿主。上面的历史预发布没有这个入口。Web 仅需新版 SDK 和浏览器的 WebAssembly。两个目标可以共用同一份 TSX，示例使用 [counter.wasm](native/tests/fixtures/counter.wasm) 的 `inc` 函数。
+
+```ts
+import { nativeModule } from "nsh";
+import { instantiateWasm } from "@yuyi919/nsh-host/wasm";
+
+async function increment(bytes: Uint8Array) {
+  const vm = await instantiateWasm(bytes, nativeModule);
+  try {
+    vm.write(7, new Uint8Array([40]));
+    vm.call("inc", 7);
+    return vm.read(7, 1)[0]; // 41
+  } finally {
+    vm.dispose();
+  }
+}
+```
+
+- Web 使用浏览器内置引擎，不调用原生注册表。普通浏览器项目可以省略第二个参数。NSH Native 通过 `nativeModule("baldron-nsh-native")` 使用 Wasmi 2.0.6，每个实例独立持有状态。释放后再次调用会报错。
+- 模块内部可使用 SIMD。跨端共用 MoonBit 产物时选普通 `wasm`，当前 Native 无法加载 `wasm-gc`。见 [XXH32 与 MoonBit AST 实测](research/WASM.md)。
+- 共同接口面向无 imports 的核心 Wasm。使用 i32、f32、f64 参数，允许无返回值或一个数值结果。读写要求模块导出名为 `memory` 的线性内存，按字节寻址并复制。暂不提供 WASI、JS 回调、i64、多返回值和 wasm-bindgen 胶水层。模块和单次读写分别限制为 8 MiB。
+- 仅运行可信的小型计算模块。调用同步执行，长任务会阻塞 UI。原生每个实例最多一个 64 MiB 线性内存、一张 65,536 项表，初始化及每次调用分别有 500 万 Wasmi fuel。浏览器遵循自身资源限制，没有等价的 fuel 保护。不要把此接口用作不可信代码的隔离工作区。
+- 使用官方 NSH 0.10.0 CLI、Python 3.12 和 npm 验证。执行 `python ci/smoke_wasm.py web --out target/wasm-web` 后用 HTTP 服务打开输出中的 WasmProbe，预期显示 `Wasm result 41 42 42`。解压 Native 构建包后执行 `python ci/smoke_wasm.py linux --runtime <解压目录>/runtime`，Windows 将 linux 换成 windows。示例打包本地 SDK，无需发布。
+
 ## 可构建目标
 
 | 平台 | CLI | 原生宿主 | GPUI 宿主 |
