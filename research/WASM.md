@@ -1,6 +1,6 @@
 # Wasmi 2.0.6 跨端实验
 
-本文记录 `experiment/wasm-runtime` 的历史基线。当前实验分支已改用 Wasmtime，参见[宿主对照与复现](WASMTIME.md)。
+本文记录 `experiment/wasm-runtime` 的历史基线。主分支已改用 Wasmtime，参见[宿主对照与复现](WASMTIME.md)。
 
 要求同一份模块在 NSH Native 和 Web 运行时，使用普通 `wasm` 目标。模块内部可用 SIMD，导出接口仍用标量和线性内存。这版 Wasmi 不支持 WasmGC。若需要 GC，可以用同一份 MoonBit 源码构建两种产物，在确认浏览器支持后再选 GC 版。没有必要为了传递字符串或返回树形结构引入 GC 引擎。
 

@@ -1,8 +1,10 @@
 # 在 NSH 0.10 原生宿主对比 Wasmtime 和 Wasmi
 
-两份原生宿主都能运行普通 MoonBit 模块。**Wasmtime 还支持同源 wasm-gc，代价是可执行文件增加约 8 MiB，首次编译耗时明显增加。** Linux 上从开始构造到验证首棵中文 AST，普通 wasm 的中位时间由 11.8 ms 增至 215.6 ms。复用同一实例后，9 例 AST 整组从 22.39 ms 降至 1.03 ms。少量调用和持续解析适合分别评估，本轮不决定正式引擎。
+两份原生宿主都能运行普通 MoonBit 模块。**Wasmtime 还支持同源 wasm-gc，代价是可执行文件增加约 8 MiB，首次编译耗时明显增加。** Linux 上从开始构造到验证首棵中文 AST，普通 wasm 的中位时间由 11.8 ms 增至 215.6 ms。复用同一实例后，9 例 AST 整组从 22.39 ms 降至 1.03 ms。偶尔调用的场景应关注首次加载时间，持续解析时可复用实例。
 
-[Wasmi 基线](https://github.com/yuyi919/custom-nsh-host/actions/runs/52487849977) 为 `89f74a9`。后续 `0483d2f` 只改了说明和冒烟验证。Wasmtime [Windows 构建](https://github.com/yuyi919/custom-nsh-host/actions/runs/52491401586/job/162390313072)和 [Linux 构建](https://github.com/yuyi919/custom-nsh-host/actions/runs/52493988257)均为 `8059611`。两套宿主都沿用 NSH 0.10.0 和相同的 [SDK 入口](../sdk/lib/wasm.mjs)，本轮只保留实验分支和 Actions 产物，未合并、发布或修改应用。
+[Wasmi 基线](https://github.com/yuyi919/custom-nsh-host/actions/runs/52487849977) 为 `89f74a9`。后续 `0483d2f` 只改了说明和冒烟验证。Wasmtime [Windows 构建](https://github.com/yuyi919/custom-nsh-host/actions/runs/52491401586/job/162390313072)和 [Linux 构建](https://github.com/yuyi919/custom-nsh-host/actions/runs/52493988257)均为 `8059611`。两套宿主都沿用 NSH 0.10.0 和相同的 [SDK 入口](../sdk/lib/wasm.mjs)。
+
+实验完成后，主分支在 [75bcd33](https://github.com/yuyi919/custom-nsh-host/commit/75bcd3347771b1600877adc574955681c06433cd) 合入 Wasmtime。这次合并没有发布 SDK 或修改 Baldron OS。选择宿主时请核对[实际导出与版本](../README.md#wasm-实验接口)。
 
 ## 原生宿主与 FFI
 
