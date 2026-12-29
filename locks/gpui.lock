@@ -706,19 +706,26 @@ dependencies = [
 name = "baldron-nsh-native"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
+ "cap-std",
  "cpal",
  "crossbeam-queue",
+ "dirs 6.0.0",
  "fff-search",
+ "image",
  "nix 0.31.3",
  "nsh-core",
  "nsh-ghostty",
  "portable-pty",
  "quick-search",
+ "serde_json",
+ "sha2 0.10.9",
  "symphonia",
  "tokio",
  "ureq",
  "url",
  "wasmtime",
+ "zip",
 ]
 
 [[package]]

@@ -1,9 +1,11 @@
 ---
 id: TASK-9.5
 title: 有界的多格式文件预览
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-29T17:37:52Z'
+updated_date: '2026-12-29T18:32:13Z'
 labels:
   - P2
   - files
@@ -27,3 +29,9 @@ ordinal: 19000
 - [ ] #1 Playground 可预览文本、图像和结构化文档，明确标注格式支持范围。
 - [ ] #2 验证大文件截断、损坏文件、不支持格式、编码或尺寸边界。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+按内容和扩展分派，限制读取、图像像素、归档数量及文本长度。实现只读文本、位图缩略图、JSON、表格和 ZIP 文档摘要，测试损坏或超出范围时的可见反馈。
+<!-- SECTION:PLAN:END -->

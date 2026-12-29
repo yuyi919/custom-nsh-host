@@ -1,9 +1,11 @@
 ---
 id: TASK-9.3
 title: 按需分析目录空间与文件类型
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-29T17:37:51Z'
+updated_date: '2026-12-29T18:32:11Z'
 labels:
   - P2
   - files
@@ -27,3 +29,9 @@ ordinal: 17000
 - [ ] #1 显示文件数、目录占用与文件类型分布，支持取消或上限截断。
 - [ ] #2 验证多级目录、符号链接和不可访问条目，报告跳过或截断情况。
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+目录统计后台执行，按条目和深度截断，遇到链接、无权限或特殊文件时统计跳过数，返回聚合大小、最大条目和类型分布。用多级树验证并加入工作台。
+<!-- SECTION:PLAN:END -->

@@ -6,12 +6,13 @@ use nsh_core::prelude::*;
 use std::{sync::Mutex, time::Duration};
 
 mod audio;
+mod files;
 mod terminal;
 mod wasm;
 
 #[native_module("baldron-nsh-native")]
 fn native(registry: &mut Registry) {
-    registry.class::<audio::AudioDeck>();
+    registry.class::<audio::AudioDeck>().module::<files::FileTools>();
     registry.module::<Fff>().class::<wasm::WasmInstance>();
     registry
         .register::<nsh_ghostty::GhosttyProvider>()

@@ -8,6 +8,16 @@ import tarfile
 import tomllib
 
 FILES = {
+    "cap-std": ("LICENSE-MIT", "LICENSE-APACHE"),
+    "cap-primitives": ("LICENSE-MIT", "LICENSE-APACHE"),
+    "image": ("LICENSE-MIT", "LICENSE-APACHE"),
+    "serde_json": ("LICENSE-MIT", "LICENSE-APACHE"),
+    "zip": ("LICENSE",),
+    "url": ("LICENSE-MIT", "LICENSE-APACHE"),
+    "base64": ("LICENSE-MIT", "LICENSE-APACHE"),
+    "dirs": ("LICENSE-MIT", "LICENSE-APACHE"),
+    "sha2": ("LICENSE-MIT", "LICENSE-APACHE"),
+    "nix": ("LICENSE",),
     "nsh-ghostty": ("LICENSE", "NOTICE", "THIRD_PARTY_LICENSES.md"),
     "ghostty-vt": ("LICENSE",),
     "ghostty-vt-sys": ("LICENSE", "LICENSE-GHOSTTY"),
@@ -38,11 +48,14 @@ def crate(package):
 def notices(lock):
     packages = tomllib.loads(Path(lock).read_text(encoding="utf8"))["package"]
     for name, files in FILES.items():
-        package, = [p for p in packages if p["name"] == name]
-        prefix = f"{name}-{package['version']}"
-        with tarfile.open(fileobj=io.BytesIO(crate(package)), mode="r:gz") as archive:
-            for filename in files:
-                yield f"{prefix}-{filename}", archive.extractfile(f"{prefix}/{filename}").read()
+        matches = [p for p in packages if p["name"] == name]
+        if not matches:
+            raise ValueError(f"Missing {name} in {lock}")
+        for package in matches:
+            prefix = f"{name}-{package['version']}"
+            with tarfile.open(fileobj=io.BytesIO(crate(package)), mode="r:gz") as archive:
+                for filename in files:
+                    yield f"{prefix}-{filename}", archive.extractfile(f"{prefix}/{filename}").read()
     yield "Terminal.txt", (
         "nsh-ghostty is linked with its Canvas renderer. The pinned ghostty-vt and "
         "ghostty-vt-sys crates declare Apache-2.0. The underlying libghostty-vt is MIT. "
