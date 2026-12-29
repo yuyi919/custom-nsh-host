@@ -14,7 +14,7 @@ export function findArtifact(runs, artifacts, platform) {
       a.workflow_run?.id === run.databaseId && a.workflow_run.head_sha === run.headSha);
     if (found) return found;
   }
-  throw Error("No non-expired main Native artifact for " + platform + ". Try the release or NSH_HOST_DIR.");
+  throw Error("No non-expired Native artifact for " + platform + ". Try the release or NSH_HOST_DIR.");
 }
 
 function download(id) {
@@ -46,13 +46,29 @@ export function extractHost(base, platform, artifact, fetch = download) {
       rmSync(tmp, { recursive: true, force: true });
     }
   }
-  return { dir, label: "main · " + artifact.workflow_run.head_sha.slice(0, 7) };
+  return { dir, label: (artifact.workflow_run.head_branch || "CI") + " · " + artifact.workflow_run.head_sha.slice(0, 7) };
 }
 
-export function fromCI(base, platform) {
-  // Only main pushes of the desktop workflow. Never load pull request artifacts.
-  const runs = ghJSON("run", "list", "--repo", repository, "--workflow", "hosts.yml",
-    "--branch", "main", "--event", "push", "--limit", "50", "--json", "databaseId,headSha");
-  const { artifacts } = ghJSON("api", api + "/artifacts?name=" + platform + "-native&per_page=100");
+export function selectedRun(run, id) {
+  if (!/^[1-9]\d*$/.test(id) || String(run.id) !== id ||
+      !["push", "workflow_dispatch"].includes(run.event) ||
+      run.path !== ".github/workflows/hosts.yml" ||
+      run.repository?.full_name !== repository || run.head_repository?.full_name !== repository ||
+      !/^[0-9a-f]{40}$/.test(run.head_sha)) {
+    throw Error("Expected a trusted desktop workflow run for " + repository);
+  }
+  return { databaseId: run.id, headSha: run.head_sha };
+}
+
+export function fromCI(base, platform, id = "") {
+  // The default only trusts main pushes. A developer can opt into an
+  // explicit run from this repository. Never accept PR or fork artifacts.
+  if (id && !/^[1-9]\d*$/.test(id)) throw Error("Expected a numeric --ci=RUN_ID");
+  const runs = id ? [selectedRun(ghJSON("api", api + "/runs/" + id), id)] :
+    ghJSON("run", "list", "--repo", repository, "--workflow", "hosts.yml",
+      "--branch", "main", "--event", "push", "--limit", "50", "--json", "databaseId,headSha");
+  const url = id ? "/runs/" + id + "/artifacts?per_page=100" :
+    "/artifacts?name=" + platform + "-native&per_page=100";
+  const { artifacts } = ghJSON("api", api + url);
   return extractHost(base, platform, findArtifact(runs, artifacts, platform));
 }

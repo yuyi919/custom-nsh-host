@@ -141,13 +141,17 @@ test("Ghostty renders the actual VT, then starts and disposes a shell on demand"
   }
   await app.waitFor("预览模式");
   await app.wait(240);
+  await app.keyboard.press("z");
+  await app.keyboard.press("v");
   await app.type("id:term-line", "preview-123");
   await app.press("id:term-send");
   await app.press("id:term-read");
   await app.waitUntil(() => app.texts().some((s) =>
-    s.includes("终端就绪") && s.includes("preview-123") && !s.includes("\x1b[")
+    s.includes("终端就绪") && s.includes("zvpreview-123") && !s.includes("\x1b[")
   ));
   await app.press("id:term-reset");
+  await app.press("id:term-read");
+  await app.waitUntil(() => app.texts().some((s) => s.includes("终端就绪") && !s.includes("preview-123")));
   if (!native.includes("LocalPty")) return;
   await app.press("id:term-toggle");
   await app.waitFor("结束会话");

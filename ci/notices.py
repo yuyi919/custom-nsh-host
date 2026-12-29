@@ -12,6 +12,9 @@ FILES = {
     "ghostty-vt": ("LICENSE",),
     "ghostty-vt-sys": ("LICENSE", "LICENSE-GHOSTTY"),
     "portable-pty": ("LICENSE.md",),
+    "cpal": ("LICENSE",),
+    "ureq": ("LICENSE-APACHE", "LICENSE-MIT"),
+    "crossbeam-queue": ("LICENSE-APACHE", "LICENSE-MIT"),
 }
 
 
@@ -45,3 +48,14 @@ def notices(lock):
         "ghostty-vt-sys crates declare Apache-2.0. The underlying libghostty-vt is MIT. "
         "portable-pty is used separately. The upstream NOTICE also lists optional features.\n"
     ).encode()
+
+    yield "MPL-2.0.txt", Path(__file__).with_name("MPL-2.0.txt").read_bytes()
+    sources = [
+        "This product includes Symphonia under the Mozilla Public License 2.0.",
+        "The following unmodified source packages are available from crates.io.",
+        "See MPL-2.0.txt. Each line gives a source URL and its SHA-256 digest.", "",
+    ]
+    for p in packages:
+        if p["name"] == "symphonia" or p["name"].startswith("symphonia-"):
+            sources.append(f"{source_url(p)}  {p['checksum']}")
+    yield "Audio-Sources.txt", ("\n".join(sources) + "\n").encode("utf8")

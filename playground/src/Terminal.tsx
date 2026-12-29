@@ -16,11 +16,13 @@ interface Pty {
   read(): Uint8Array;
   resize(cols: number, rows: number): void;
   isAlive(): boolean;
+  isDrained?(): boolean;
   dispose(): void;
 }
 type Props = {
   ref: (node: TerminalRef) => void;
   style: { flex: number };
+  testID: string;
   theme: "tokyo-night";
   renderer: "canvas";
   fontSize: number;
@@ -75,7 +77,7 @@ export function Terminal() {
     clearInterval(timer);
     pty?.dispose();
     pty = undefined;
-    live.set(false);
+    if (!closed) live.set(false);
   }
   cleanup(() => {
     closed = true;
@@ -87,7 +89,7 @@ export function Terminal() {
     try {
       const data = pty.read();
       if (data.byteLength) term?.writeRaw(data);
-      else if (!pty.isAlive()) {
+      else if (!pty.isAlive() && (pty.isDrained?.() ?? true)) {
         stop();
         term?.write("\r\n[进程已退出]\r\n");
       }
@@ -114,11 +116,12 @@ export function Terminal() {
       error.set(String(e));
     }
   }
-  function send(data: string) {
+  function send(data: string, submitted = false) {
+    clearTimeout(initial);
     try {
       if (pty) pty.write(data);
       else term?.write(data.replace(/\r/g, "\r\n").replace(/\x7f/g, "\b \b"));
-      line.set("");
+      if (submitted) line.set("");
       error.set("");
     } catch (e) {
       error.set(String(e));
@@ -149,17 +152,20 @@ export function Terminal() {
             <Text style={{ ...mono, color: "#BCBFD9" }}>{grid().cols} × {grid().rows}</Text>
           </View>
           <View style={{ height: Math.max(230, Math.min(510, windowSize().height - 390)) }}>
-            <Surface ref={(node) => {
+            <Surface testID="term-surface" ref={(node) => {
                 term = node;
                 clearTimeout(initial);
-                initial = setTimeout(() => { if (!closed && !pty) reset(); }, 60);
+                initial = setTimeout(() => { if (!closed && !pty) { reset(); term?.focus(); } }, 60);
               }} style={{ flex: 1 }} renderer="canvas" theme="tokyo-night" scrollback={2000}
               padding={16} fontSize={15} lineHeight={21} clipboardRead={false} clipboardWrite={false}
               autoDetectLinks={false}
               onResize={({ cols, rows }) => {
                 if (!cols || !rows) return;
-                grid.set({ cols, rows });
-                try { pty?.resize(cols, rows); } catch (e) { error.set(String(e)); }
+                queueMicrotask(() => {
+                  if (closed || (grid().cols === cols && grid().rows === rows)) return;
+                  grid.set({ cols, rows });
+                  try { pty?.resize(cols, rows); } catch (e) { error.set(String(e)); }
+                });
               }}
               onData={({ data }) => send(data)} />
           </View>
@@ -173,8 +179,8 @@ export function Terminal() {
           </View>
           <View style={{ ...row, gap: 10 }}>
             <Field id="term-line" value={line()} onChange={line.set} placeholder={live() ? "输入一行命令" : "输入预览文本"}
-              onSubmit={() => send(line() + "\r")} />
-            <Button primary text="发送" id="term-send" onPress={() => send(line() + "\r")} />
+              onSubmit={() => send(line() + "\r", true)} />
+            <Button primary text="发送" id="term-send" onPress={() => send(line() + "\r", true)} />
           </View>
           <If when={!!error()}><Text style={{ ...hint, color: color.danger }}>{error()}</Text></If>
           <If when={!!capture()}>

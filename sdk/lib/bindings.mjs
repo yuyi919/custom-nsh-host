@@ -77,7 +77,7 @@ export function installBindings(dir, root = process.cwd()) {
     writeEntry(modules, entry, {
       "index.js": `import { nativeModule } from "nsh";\nexport const { ${names.join(", ")} } = nativeModule(${JSON.stringify(set.specifier)});\n`,
       "index.d.ts":
-        'import type { JSX, ViewProps as ComponentHostProps } from "nsh/types";\n' +
+        'import type { JSX, ViewRef, ComponentHostProps } from "nsh/types";\n' +
         set.declarations,
     });
   }

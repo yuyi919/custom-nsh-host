@@ -5,11 +5,13 @@ use fff_search::{
 use nsh_core::prelude::*;
 use std::{sync::Mutex, time::Duration};
 
+mod audio;
 mod terminal;
 mod wasm;
 
 #[native_module("baldron-nsh-native")]
 fn native(registry: &mut Registry) {
+    registry.class::<audio::AudioDeck>();
     registry.module::<Fff>().class::<wasm::WasmInstance>();
     registry
         .register::<nsh_ghostty::GhosttyProvider>()

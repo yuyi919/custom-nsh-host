@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { extractHost, findArtifact } from "./ci.mjs";
+import { extractHost, findArtifact, selectedRun } from "./ci.mjs";
 
 const main = [
   { databaseId: 13, headSha: "new" },
@@ -42,4 +42,16 @@ test("rejects a corrupt download before extracting or caching anything", (t) => 
   const artifact = { ...linux, digest: "sha256:" + "0".repeat(64) };
   assert.throws(() => extractHost(dir, "linux-x64", artifact, () => Buffer.from("bad")), /digest mismatch/);
   assert.equal(existsSync(join(dir, "linux-x64-1234")), false);
+});
+
+test("an explicit run must belong to this repository and workflow", () => {
+  const repository = { full_name: "yuyi919/custom-nsh-host" };
+  const run = { id: 12, path: ".github/workflows/hosts.yml", repository, head_repository: repository,
+    event: "workflow_dispatch", head_sha: "a".repeat(40) };
+  assert.deepEqual(selectedRun(run, "12"), { databaseId: 12, headSha: run.head_sha });
+  for (const untrusted of [{ event: "pull_request" }, { event: "pull_request_target" },
+    { id: 13 }, { path: ".github/workflows/other.yml" }, { head_sha: "" },
+    { repository: null }, { head_repository: { full_name: "another/fork" } }]) {
+    assert.throws(() => selectedRun({ ...run, ...untrusted }, "12"), /trusted desktop/);
+  }
 });

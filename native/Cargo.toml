@@ -7,6 +7,11 @@ publish = false
 [workspace]
 
 [dependencies]
+cpal = { version = "=0.18.2", default-features = false }
+crossbeam-queue = "0.3"
+symphonia = { version = "=0.5.5", default-features = false, features = ["aac", "isomp4", "mp3", "flac", "ogg", "vorbis", "wav", "pcm"] }
+ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
+url = "2.5"
 nsh-core = { path = "../nsh/crates/nsh-core", features = ["declarations"] }
 nsh-ghostty = { version = "=0.10.0", default-features = false }
 portable-pty = "=0.9.0"
@@ -18,6 +23,9 @@ wasmtime = { version = "=51.0.2", default-features = false, features = ["runtime
 [features]
 default = ["quick-search"]
 quick-search = ["dep:quick-search"]
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.31", features = ["fs", "poll"] }
 
 [target.'cfg(windows)'.dependencies]
 quick-search = { path = "../quick-search", optional = true }

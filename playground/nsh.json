@@ -7,6 +7,9 @@
   "appearance": "light",
   "capabilities": {
     "clipboard": true,
+    "audio": true,
+    "fs": { "read": ["/"] },
+    "network": { "http": [{ "host": "*", "methods": ["GET"], "schemes": ["http", "https"] }] },
     "process": { "execute": ["/bin/sh", "cmd.exe"] },
     "windows": { "kinds": ["normal"] }
   },

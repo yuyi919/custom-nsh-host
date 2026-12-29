@@ -68,6 +68,8 @@ test("create direct imports for new exports, preserve existing dependencies", (t
   set.exports.push({ name: "Added" });
   sync();
   const entry = join(dir, "node_modules/test-native/index.js");
+  assert.match(readFileSync(join(dir, "node_modules/test-native/index.d.ts"), "utf8"),
+    /import type \{ JSX, ViewRef, ComponentHostProps \} from "nsh\/types"/);
   assert.match(readFileSync(entry, "utf8"), /Example, Added/);
   assert.match(
     readFileSync(join(dir, "node_modules/test-native/index.d.ts"), "utf8"),

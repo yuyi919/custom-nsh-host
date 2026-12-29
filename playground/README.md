@@ -49,6 +49,7 @@ node playground --ci --moonbit
 ## 切换宿主和复现问题
 
 - `--ci` 按平台选择本仓库 `hosts.yml` 最近可用的 `main` 推送产物，核对提交与 SHA-256，缓存到 `target/playground/`。其他平台还在构建或失败时也可以使用。每次启动会向 GitHub 查询元数据。Linux 解压需要 `unzip` 和 `tar`，Windows 使用系统自带的 `tar`。
+- `node playground --ci=RUN_ID` 可试用指定构建，替换为本仓库 **NSH desktop binaries** 的数字运行编号。仅接受本仓分支的 push 或手动运行，拒绝 PR、fork 和其他工作流。请确认信任该提交后再运行。
 - 默认发布包使用 `npm ci` 和 SDK 的 `curl`、`tar` 下载逻辑。宿主缓存位于 `playground/node_modules/.cache/nsh-host/`。
 - 复现指定构建时用 `NSH_HOST_DIR` 指向已解压的 **Native 根目录**，与 `--ci` 互斥。该目录应同时包含 `runtime/`、`native-modules.json` 和 `icons/lucide.ts`。这种方式也适合离线或开发分支的产物。
 
