@@ -69,7 +69,7 @@ node playground build --ci
 node --test playground/ci.test.mjs
 ```
 
-四个子命令依次用于只生成绑定、检查类型、在真实桌面窗口运行交互测试、生成本地应用包。都可去掉 `--ci` 或加 `--moonbit`。测试需要图形会话，Linux 无头环境可用 Xvfb。最后一项只测试产物选择和校验，无需桌面。应用包包含示例目录的本机路径，仅用于开发。
+四个子命令依次用于只生成绑定、检查类型、在真实桌面窗口运行交互测试、生成本地应用包。都可去掉 `--ci` 或加 `--moonbit`。测试需要图形会话，Linux 无头环境可用 Xvfb。Windows 用例会主动搜索一次 Command Prompt，确认仅在提交查询后加载应用列表，全程不启动任何匹配项。最后一项只测试产物选择和校验，无需桌面。应用包包含示例目录的本机路径，仅用于开发。
 
 增加新演示时，在 [src](src) 编写页面，向 [App.tsx](App.tsx) 添加标签和页面分支，在 [Playground.test.tsx](Playground.test.tsx) 补一条可操作的检查。可选能力参照 [native.ts](src/native.ts) 检查后再调用，保留旧宿主和其他平台的可用页面。
 

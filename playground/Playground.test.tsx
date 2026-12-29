@@ -65,6 +65,13 @@ test("QuickSearch is optional and application discovery stays lazy", async () =>
   await app.waitFor("请输入关键词再搜索。");
   await app.press("id:tab-runtime");
   await app.waitFor("尚未枚举应用");
+  await app.press("id:tab-files");
+  await app.type("id:file-query", "Command Prompt");
+  await app.submit("id:file-query");
+  await app.waitFor("Command Prompt", { timeout: 15000 });
+  await app.waitFor("id:copy-file-0");
+  await app.press("id:tab-runtime");
+  await app.waitFor("应用列表已加载");
 }, 50000);
 
 test("Wasm writes, wraps, switches bytes and disposes, or explains the missing module", async () => {
