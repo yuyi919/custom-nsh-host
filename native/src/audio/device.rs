@@ -1,4 +1,7 @@
-use super::{Frame, mixer::Mixer};
+use super::{
+    Frame,
+    mixer::{Mixer, stream_preroll},
+};
 use cpal::{
     Device, ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig,
     traits::{DeviceTrait, HostTrait, StreamTrait},
@@ -52,10 +55,17 @@ impl Frames {
         if queued == 0 {
             self.ready.store(false, Ordering::Release);
         }
+        // A momentarily empty decoder isn't an audible stall if the FIFO
+        // still covers it. Accept late packets until output really runs dry.
+        let preroll = if self.ready.load(Ordering::Acquire) {
+            0
+        } else {
+            stream_preroll(mixer.rate, target)
+        };
         let available = target.saturating_sub(queued);
         let mut idle = available == 0;
         for _ in 0..available.min(256) {
-            let Some(frame) = mixer.pull() else {
+            let Some(frame) = mixer.pull_for_output(preroll) else {
                 idle = true;
                 break;
             };
@@ -350,7 +360,7 @@ fn failed_stream_discards_output_even_when_paused_or_full() {
         let frames = Frames::new(8000);
         let mut mix = Mixer::new(8000);
         let stream = super::Asset::fixture(true, None);
-        for _ in 0..3000 {
+        for _ in 0..8000 {
             stream.queue.as_ref().unwrap().push([0.75; 2]).unwrap();
         }
         mix.replace(Some(stream.clone()));
@@ -410,5 +420,139 @@ fn replay_after_an_exact_or_short_tail_rearms_the_queue() {
             assert!(data[2 * length..].iter().all(|v| *v == 0.0));
             assert!(frames.data.is_empty());
         }
+    }
+}
+
+#[cfg(test)]
+mod live {
+    use super::*;
+    use crate::audio::Asset;
+
+    const RATE: usize = 8_000;
+    const PCM: Frame = [0.25, -0.25];
+
+    fn stream(block: usize) -> (Frames, Mixer, Arc<Asset>) {
+        let frames = Frames::new(RATE);
+        frames.size_for(block, RATE);
+        let mut mix = Mixer::new(RATE as u32);
+        mix.volume(1.).unwrap();
+        let source = Asset::fixture(true, None);
+        mix.replace(Some(source.clone()));
+        (frames, mix, source)
+    }
+
+    #[test]
+    fn real_time_packets_keep_the_device_and_decoder_running() {
+        // Time is measured in sample frames. The two clocks are independent:
+        // network packets arrive every 100 or 250 ms; callbacks need not align.
+        for block in [80, 427, 1280] {
+            for packet in [RATE / 10, RATE / 4] {
+                let (frames, mut mix, source) = stream(block);
+                let queue = source.queue.as_ref().unwrap();
+                let mut samples = vec![0f32; 2 * block];
+                let mut sent = 0;
+                let mut started = false;
+                for now in (0..6 * RATE).step_by(block) {
+                    while sent <= now {
+                        for _ in 0..packet {
+                            queue.push(PCM).unwrap();
+                        }
+                        sent += packet;
+                    }
+                    while !frames.fill(&mut mix) {}
+                    if !started && !frames.ready.load(Ordering::Acquire) {
+                        assert!(now < RATE + block, "excessive startup delay");
+                        continue;
+                    }
+                    started = true;
+                    assert_eq!(
+                        mix.status().state,
+                        "playing",
+                        "false rebuffer, block={block}, packet={packet}, t={now}"
+                    );
+                    frames.consume(&mut samples, 2, RATE);
+                    assert!(
+                        samples.as_chunks::<2>().0.iter().all(|frame| *frame == PCM),
+                        "device gap, block={block}, packet={packet}, t={now}"
+                    );
+                }
+                assert!(started);
+            }
+        }
+    }
+
+    #[test]
+    fn a_late_packet_can_use_the_remaining_output_reserve() {
+        const BLOCK: usize = 400;
+        let (frames, mut mix, source) = stream(BLOCK);
+        let queue = source.queue.as_ref().unwrap();
+        let mut samples = [0f32; 2 * BLOCK];
+        for _ in 0..RATE {
+            queue.push(PCM).unwrap();
+        }
+        for n in 0..40 {
+            // After 850 ms the last 150 ms are already in the device
+            // queue. Resume the decoder at 900 ms, before any actual gap.
+            if n >= 18 && n % 2 == 0 {
+                for _ in 0..2 * BLOCK {
+                    queue.push(PCM).unwrap();
+                }
+            }
+            while !frames.fill(&mut mix) {}
+            if n == 17 {
+                assert!(queue.is_empty());
+                assert_eq!(frames.data.len(), 3 * BLOCK);
+            }
+            frames.consume(&mut samples, 2, RATE);
+            assert!(
+                samples.as_chunks::<2>().0.iter().all(|frame| *frame == PCM),
+                "unnecessary gap in callback {n}"
+            );
+        }
+    }
+
+    #[test]
+    fn live_refill_after_an_interruption_still_drains_a_short_final_packet() {
+        const BLOCK: usize = 400;
+        let (frames, mut mix, source) = stream(BLOCK);
+        let queue = source.queue.as_ref().unwrap();
+        let mut samples = [0f32; 2 * BLOCK];
+        for _ in 0..2 {
+            // A burst of 250 ms is not enough to prime both queues.
+            for _ in 0..RATE / 4 {
+                queue.push(PCM).unwrap();
+            }
+            while !frames.fill(&mut mix) {}
+            assert_eq!(mix.status().state, "buffering");
+            assert!(frames.data.is_empty());
+            for _ in RATE / 4..RATE {
+                queue.push(PCM).unwrap();
+            }
+            for _ in 0..RATE / BLOCK {
+                while !frames.fill(&mut mix) {}
+                frames.consume(&mut samples, 2, RATE);
+                assert!(samples.as_chunks::<2>().0.iter().all(|frame| *frame == PCM));
+            }
+            assert!(frames.fill(&mut mix));
+            assert!(frames.data.is_empty());
+            assert_eq!(mix.status().state, "buffering");
+        }
+        for _ in 0..17 {
+            queue.push(PCM).unwrap();
+        }
+        assert!(frames.fill(&mut mix));
+        assert!(frames.data.is_empty());
+        source.result.set(Ok(vec![])).unwrap();
+        while !frames.fill(&mut mix) {}
+        frames.consume(&mut samples, 2, RATE);
+        assert!(
+            samples[..34]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .all(|frame| *frame == PCM)
+        );
+        assert!(samples[34..].iter().all(|s| *s == 0.));
+        assert_eq!(mix.status().state, "ended");
     }
 }

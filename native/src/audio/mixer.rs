@@ -2,6 +2,12 @@
 use super::{AudioStatus, Frame, source::Asset};
 use std::sync::Arc;
 
+// The first render burst immediately consumes the device prefill. Leave
+// half a second of decoded PCM for packet jitter. EOF bypasses this gate.
+pub(super) fn stream_preroll(rate: u32, output_target: usize) -> usize {
+    output_target + rate as usize / 2
+}
+
 pub(super) struct Track {
     pub asset: Arc<Asset>,
     pub at: usize,
@@ -28,15 +34,12 @@ impl Track {
             self.asset.samples().is_some_and(|v| self.at >= v.len())
         }
     }
-    fn take(&mut self, rate: u32) -> Option<Frame> {
+    fn take(&mut self, preroll: usize) -> Option<Frame> {
         if self.asset.error().is_some() {
             return None;
         }
         let frame = if let Some(queue) = &self.asset.queue {
-            if self.buffering
-                && queue.len() < (rate / 5) as usize
-                && self.asset.result.get().is_none()
-            {
+            if self.buffering && queue.len() < preroll && self.asset.result.get().is_none() {
                 return None;
             }
             let Some(frame) = queue.pop() else {
@@ -280,7 +283,7 @@ impl Mixer {
 
     /// No I/O, memory allocation or JS callbacks here. None is a stopped or
     /// waiting transport, distinct from an actual all-zero PCM frame.
-    pub fn pull(&mut self) -> Option<Frame> {
+    pub fn pull_for_output(&mut self, preroll: usize) -> Option<Frame> {
         if self.paused {
             return None;
         }
@@ -293,7 +296,7 @@ impl Mixer {
             self.start_fade(left);
         }
         let track = self.track.as_mut()?;
-        let mut frame = track.take(self.rate)?;
+        let mut frame = track.take(preroll)?;
         if let Some(r) = self.region
             && track.at == r.end
         {
@@ -303,7 +306,7 @@ impl Mixer {
         if let Some(fade) = &mut self.fade {
             // Both lengths were bounded by the two ready PCM slices. The
             // endpoints are exact even for a one-frame overlap.
-            let incoming = self.queued.as_mut()?.take(self.rate)?;
+            let incoming = self.queued.as_mut()?.take(preroll)?;
             if fade.done + 1 == fade.length {
                 frame = incoming;
                 self.promote();
@@ -325,6 +328,10 @@ impl Mixer {
             .map(|v| (v * self.volume).clamp(-1., 1.));
         self.peak = self.peak.max(out[0].abs()).max(out[1].abs());
         Some(out)
+    }
+    #[cfg(test)]
+    pub fn pull(&mut self) -> Option<Frame> {
+        self.pull_for_output(stream_preroll(self.rate, 0))
     }
     #[cfg(test)]
     pub fn next(&mut self) -> Frame {

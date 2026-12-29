@@ -350,7 +350,7 @@ fn premature_http_close_is_an_error_and_stops_buffered_pcm() {
     let asset = Asset::start(input, 8000, true).unwrap();
     let mut mixer = Mixer::new(8000);
     mixer.replace(Some(asset.clone()));
-    wait(|| asset.queue.as_ref().unwrap().len() > 2000);
+    wait(|| asset.queue.as_ref().unwrap().len() >= mixer::stream_preroll(8000, 0));
     assert_ne!(mixer.next(), [0.; 2]);
     drop(finish);
     server.join().unwrap();
@@ -437,7 +437,7 @@ fn common_file_formats_decode_at_device_rate() {
         let (source, resume, server) = media_server("200 OK", mime, data, hold_back);
         let asset = Asset::start(source, 48_000, true).unwrap();
         let queue = asset.queue.as_ref().unwrap();
-        wait(|| queue.len() >= 9600 || asset.result.get().is_some());
+        wait(|| queue.len() >= mixer::stream_preroll(48_000, 0) || asset.result.get().is_some());
         assert!(
             asset.result.get().is_none(),
             "early {ext} EOF: {:?}",

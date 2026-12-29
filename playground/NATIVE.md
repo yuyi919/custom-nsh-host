@@ -90,7 +90,8 @@ export function playLocalPair(first: string, next: string) {
 
 - `state` 包含 `stopped`、`loading`、`buffering`、`playing`、`paused`、`ended` 和 `error`。`position` 和 `duration` 的单位为秒。顺序播放时长未知，`streaming` 为真。以 `seekable` 判断本地素材是否就绪。
 - `rate` 是设备采样率，`peak` 为上次读取后的混音峰值。`trackId` 随新曲目接管而变化。预载状态 `queueState` 可为 `empty`、`loading`、`ready`、`fading` 或 `error`，独立的 `queueError` 不打断当前曲目。
-- `buffered` 是顺序解码队列的秒数，上限 3 秒，起播和重新缓冲的目标为 0.2 秒，短尾可提前排空。`outputBuffered` 是已混音、未交给设备回调的秒数。目标为三块加 10 毫秒，限制在 20–500 毫秒。系统声卡另有缓冲。调参和时间显示以渲染进度为准，听到变化会稍晚。
+- `buffered` 是顺序解码队列的秒数，上限 3 秒。`outputBuffered` 是已混音、未交给设备回调的秒数，目标为三块加 10 毫秒，限制在 20–500 毫秒。系统声卡另有缓冲。调参和时间显示以渲染进度为准，听到变化会稍晚。
+- 顺序音源起播时，先在解码队列积累输出目标所需的帧，再加半秒余量。例如设备目标为 170 毫秒时，需要先解出约 670 毫秒的音频。网络分包会影响实际等待时间。输出队列仍有余量时，迟到的数据可以接着播放。两边都耗空后会重新缓冲。正常结束的短音频和尾段可以直接播完。
 
 ### 循环与交叉渐隐
 

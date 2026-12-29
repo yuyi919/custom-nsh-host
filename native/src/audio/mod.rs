@@ -221,7 +221,8 @@ impl AudioDeck {
                 output.flush();
             }
             status.output_buffered = output.pending() as f64 / mix.rate as f64;
-            if status.state == "ended" && status.output_buffered > 0. {
+            if matches!(status.state.as_str(), "ended" | "buffering") && status.output_buffered > 0.
+            {
                 status.state = if mix.paused { "paused" } else { "playing" }.into();
             }
         } else {
