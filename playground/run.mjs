@@ -19,6 +19,7 @@ const command = options.find((v) => !v.startsWith("-")) || "dev";
 const ci = options.find((v) => /^--ci(?:=[1-9]\d*)?$/.test(v));
 const filter = command === "test" ? options.find((v) => /^--filter=.+/.test(v)) : undefined;
 const moonbit = options.includes("--moonbit");
+const streamDemo = options.includes("--stream-demo");
 
 async function released() {
   const spec = join(app, "node_modules/@yuyi919/nsh-host/package.json");
@@ -42,6 +43,8 @@ function generate(dir, label, streamUrl) {
   const native = modules.find((set) => set.name === "baldron-nsh-native")?.exports;
   if (!native?.includes("Fff") || !modules.some((set) => set.name === "nsh-icon" && set.exports.includes("Icon")))
     throw Error("Playground requires a Native build with baldron-nsh-native.Fff and nsh-icon.Icon");
+  if (streamDemo && !native.includes("AudioDeck"))
+    throw Error("The stream demo needs an AudioDeck build. Select one with --ci=RUN_ID.");
   installBindings(dir, app);
   const samples = ["counter", "gc"].map((name) => {
     const bytes = readFileSync(join(repo, "native/tests/fixtures", name + ".wasm"));
@@ -85,16 +88,18 @@ function generate(dir, label, streamUrl) {
 
 async function main() {
   if (!target || !["setup", "check", "dev", "test", "build"].includes(command) ||
-      options.some((v) => v !== ci && v !== filter && v !== "--moonbit" && v !== command)) {
-    throw Error("Usage: node playground [setup|check|dev|test|build] [--ci|--ci=RUN_ID] [--moonbit] [--filter=NAME]");
+      options.some((v) => v !== ci && v !== filter && v !== "--moonbit" && v !== "--stream-demo" && v !== command)) {
+    throw Error("Usage: node playground [setup|check|dev|test|build] [--ci|--ci=RUN_ID] [--moonbit] [--stream-demo] [--filter=NAME]");
   }
+  if (streamDemo && command !== "dev" && command !== "test")
+    throw Error("--stream-demo is available for dev and test only.");
   const local = process.env.NSH_HOST_DIR;
   if (ci && local) throw Error("Choose --ci or NSH_HOST_DIR, not both");
   const { dir, label } = local ? { dir: resolve(local), label: "Local" }
     : ci ? fromCI(join(repo, "target/playground"), platform, ci.slice(5)) : await released();
   const layout = plan(app, { NSH_HOST_DIR: dir });
   if (!layout) throw Error("Playground requires a prebuilt Native host");
-  const server = command === "test" ? await fixtureServer() : null;
+  const server = command === "test" || streamDemo ? await fixtureServer() : null;
   try {
     await launch(dir, label, layout, server?.url || "");
   } finally {
@@ -107,6 +112,14 @@ async function launch(dir, label, layout, streamUrl) {
   console.log("NSH Playground ·", label, "·", platform);
   if (command === "setup") return;
   const env = { ...process.env, ...layout.environment() };
+  if (streamUrl) {
+    // The opt-in fixture must stay on this machine, even with an HTTP proxy.
+    // Preserve the developer's settings and only change the child's environment.
+    const key = (process.platform === "win32" && Object.keys(env).find(k => k.toUpperCase() === "NO_PROXY")) || "NO_PROXY";
+    const current = env[key] ?? env.no_proxy ?? "";
+    if (!current.split(",").some(value => ["*", "127.0.0.1"].includes(value.trim())))
+      env[key] = current ? current + ",127.0.0.1" : "127.0.0.1";
+  }
   const cli = env.NSH_BIN || "nsh";
   const version = execFileSync(cli, ["--version"], { env, encoding: "utf8" }).trim();
   if (!/^nsh 0\.10\.0\b/.test(version)) {

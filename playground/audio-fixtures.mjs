@@ -36,24 +36,39 @@ export function makeAudio(out) {
   });
 }
 
-// Only during NSH tests. Deliberately omit Content-Length and withhold EOF.
+// Tests and opt-in demos use a loopback-only, real-time HTTP stream without Content-Length.
 export async function fixtureServer() {
   const wave = signal(330, 30);
+  const header = 44;
+  const bytesPerSecond = wave.readUInt32LE(28);
+  const packet = bytesPerSecond / 4;
   const server = createServer((request, response) => {
     if (request.method !== "GET" || request.url !== "/live.wav") {
       response.writeHead(404).end();
       return;
     }
     response.writeHead(200, { "Content-Type": "audio/wav" });
-    let at = 0;
-    const interval = setInterval(() => {
-      if (at === wave.length || response.writableNeedDrain) return;
-      const next = Math.min(at + 4096, wave.length);
-      response.write(wave.subarray(at, next));
-      at = next;
-    }, 30);
-    response.on("close", () => clearInterval(interval));
+    const origin = performance.now();
+    let sent = 0;
+    let timer;
+    function schedule() {
+      // Use a sample clock so timer rounding doesn't accumulate over 30 s.
+      const due = origin + sent * 1000 / bytesPerSecond;
+      timer = setTimeout(send, Math.max(0, due - performance.now()));
+    }
+    function send() {
+      if (response.destroyed) return;
+      const first = sent === 0 ? 0 : header + sent;
+      sent += packet;
+      const chunk = wave.subarray(first, header + sent);
+      if (header + sent >= wave.length) return response.end(chunk);
+      if (response.write(chunk)) schedule();
+      else response.once("drain", schedule);
+    }
+    response.once("close", () => clearTimeout(timer));
+    send();
   });
+  server.maxConnections = 8;
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", resolve);

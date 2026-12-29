@@ -217,7 +217,8 @@ test("AudioDeck controls a real file and starts HTTP playback before EOF", async
   await app.waitFor("待播放");
   await app.press("id:audio-url");
   expect(/^http:\/\/127\.0\.0\.1:\d+\/live\.wav$/.test(host.streamUrl)).toBe(true);
-  await app.type("id:audio-link", host.streamUrl);
+  await app.press("id:audio-stream-demo");
+  expect(app.value("id:audio-link")).toBe(host.streamUrl);
   await app.press("id:audio-start");
   await app.waitFor("播放中");
   await app.waitUntil(() => app.texts().some((s) => /^0:0[1-9]$/.test(s)));

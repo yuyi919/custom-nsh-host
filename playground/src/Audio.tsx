@@ -195,6 +195,9 @@ export function Audio() {
               <Button id="audio-file" text="本地文件" icon={FileAudio} selected={!remote()} onPress={() => remote.set(false)} />
               <Button id="audio-url" text="在线流媒体" icon={Radio} selected={remote()} onPress={() => remote.set(true)} />
               <View style={{ flex: 1 }} />
+              <If when={remote() && !!host.streamUrl}>
+                <Button id="audio-stream-demo" text="填入测试流" onPress={() => url.set(host.streamUrl)} />
+              </If>
               <If when={!remote()}>
                 <Button id="audio-sequential" text={sequential() ? "顺序播放" : "完整解码"}
                   selected={sequential()} onPress={() => sequential.set(!sequential())} />
