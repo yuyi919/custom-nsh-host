@@ -7,6 +7,8 @@ import subprocess
 import tarfile
 import tempfile
 
+from ci.notices import notices
+
 ROOT = Path(__file__).resolve().parent
 
 
@@ -65,12 +67,18 @@ def main():
             sets = json.loads(description)["sets"]
             exports = {s["specifier"]: {e["name"] for e in s["exports"]} for s in sets}
             required = {"Fff", "QuickSearch"} if system == "windows" else {"Fff"}
-            required.add("WasmInstance")
+            required.update({"WasmInstance", "Ghostty", "GhosttyTerminal", "GhosttyProvider",
+                             "GhosttySession", "LocalPty"})
             if not required <= exports["baldron-nsh-native"] or "Icon" not in exports["nsh-icon"]:
                 raise ValueError("Incomplete Native registry")
             path = target / "native-modules.json"
             path.write_bytes(description)
             archive.add(path, arcname=path.name)
+        with tempfile.TemporaryDirectory() as tmp:
+            for filename, data in notices(Path(manifest).with_name("Cargo.lock")):
+                file = Path(tmp) / filename
+                file.write_bytes(data)
+                archive.add(file, arcname="licenses/" + filename)
         archive.add("nsh/LICENSE-APACHE", arcname="licenses/NSH-APACHE")
         if system == "windows":
             archive.add("quick-search/LICENSE", arcname="licenses/VeloFiles-MIT")

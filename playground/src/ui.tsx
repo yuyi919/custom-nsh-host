@@ -111,3 +111,13 @@ export function Badge(props: { text: string; good?: boolean }) {
     </View>
   );
 }
+
+/** A release can predate any particular experiment. Keep the rest of the app usable. */
+export function Unavailable(props: { name: string }) {
+  return (
+    <View style={{ ...card, ...center, paddingVertical: 54 }}>
+      <Text style={label}>当前宿主没有 {props.name}</Text>
+      <Text style={hint}>在「宿主信息」查看已注册的模块，或切换到包含此功能的 Native 构建。</Text>
+    </View>
+  );
+}

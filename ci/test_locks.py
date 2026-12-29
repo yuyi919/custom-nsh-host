@@ -19,3 +19,16 @@ class WindowsLocks(unittest.TestCase):
                         def windows(pkg):
                             return [d for d in pkg["dependencies"] if d.split()[0] == "windows"]
                         self.assertEqual(windows(hal), windows(allocator))
+
+    def test_ghostty_uses_one_local_nsh_and_no_extra_gpu_or_pty(self):
+        root = Path(__file__).resolve().parents[1]
+        for lock in [root / "native/Cargo.lock", *(root / "locks").glob("*.lock")]:
+            with self.subTest(lock=lock.name):
+                packages = tomllib.loads(lock.read_text(encoding="utf8"))["package"]
+                for name in ("nsh-core", "nsh-base"):
+                    instance, = [p for p in packages if p["name"] == name]
+                    self.assertNotIn("source", instance)
+                ghostty, = [p for p in packages if p["name"] == "nsh-ghostty"]
+                dependencies = {dep.split()[0] for dep in ghostty["dependencies"]}
+                self.assertTrue({"nsh-core", "nsh-base", "ghostty-vt"} <= dependencies)
+                self.assertFalse({"wgpu", "portable-pty"} & dependencies)

@@ -5,6 +5,10 @@
   "build": 1,
   "entry": "App.tsx",
   "appearance": "light",
-  "capabilities": { "clipboard": true, "windows": { "kinds": ["normal"] } },
+  "capabilities": {
+    "clipboard": true,
+    "process": { "execute": ["/bin/sh", "cmd.exe"] },
+    "windows": { "kinds": ["normal"] }
+  },
   "window": { "title": "NSH Playground" }
 }

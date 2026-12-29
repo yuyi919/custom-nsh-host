@@ -1,6 +1,7 @@
 import { locale, pixelRatio, platform, Text, View, windowSize } from "nsh";
 import { Icon } from "nsh-icon";
-import { Blocks, Braces, Check, CircleAlert, FolderSearch, LayoutGrid, Monitor, Package, Search } from "nsh-icon-lucide";
+import { Blocks, Braces, Check, CircleAlert, FolderSearch, LayoutGrid, Monitor, Package, Search, Terminal } from "nsh-icon-lucide";
+import { hasGhostty } from "./Terminal";
 import { host } from "../generated/host";
 import { hasFff, hasWasm, quick } from "./native";
 import { Badge, card, center, color, CopyButton, Glyph, Header, hint, label, mono, row, stacked } from "./ui";
@@ -21,6 +22,7 @@ export function Runtime() {
   const capabilities = [
     { title: "Fff", description: "工作区文件匹配", icon: FolderSearch, active: hasFff },
     { title: "Icon · Lucide", description: "原生 SVG 渲染", icon: LayoutGrid, active: !!Icon && !!Blocks },
+    { title: "Ghostty", description: "原生终端与本地会话", icon: Terminal, active: hasGhostty },
     { title: "WasmInstance", description: "加载模块与读写内存", icon: Braces, active: hasWasm },
     { title: "QuickSearch", description: quick ? (quick.appsReady() ? "应用列表已加载" : "尚未枚举应用") : "仅限 Windows 构建",
       icon: Search, active: !!quick },

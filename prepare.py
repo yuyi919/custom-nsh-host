@@ -16,10 +16,19 @@ if not Path("nsh").exists():
 if subprocess.check_output(["git", "-C", "nsh", "rev-parse", "HEAD"], text=True).strip() != REV:
     raise SystemExit("Unexpected NSH revision")
 
-gpui = Path("nsh/crates/gpui/Cargo.toml")
-if "[patch.crates-io]" not in gpui.read_text():
-    with gpui.open("a") as f:
-        f.write('\n[patch.crates-io]\nnsh-core = { path = "../nsh-core" }\n')
+# nsh-ghostty uses both crates. Its components and the host must share types.
+for directory, prefix in [("nsh", "crates"), ("nsh/crates/gpui", "..")]:
+    workspace = Path(directory) / "Cargo.toml"
+    body = workspace.read_text()
+    if "[patch.crates-io]" not in body:
+        body += '\n[patch.crates-io]\n'
+    marker = "[patch.crates-io]\n"
+    for name in ["nsh-core", "nsh-base"]:
+        dependency = f'{name} = {{ path = "{prefix}/{name}" }}'
+        if dependency not in body.split(marker, 1)[1].split("\n[", 1)[0].splitlines():
+            body = body.replace(marker, marker + dependency + "\n", 1)
+    if body != workspace.read_text():
+        workspace.write_text(body)
 
 for name in ["nsh-cli", "nsh-linux-host", "nsh-macos-host", "nsh-windows-host", "gpui/nsh-gpui-host"]:
     crate = Path("nsh/crates") / name

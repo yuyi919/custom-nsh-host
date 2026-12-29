@@ -129,3 +129,40 @@ test("Wasm writes, wraps, switches bytes and disposes, or explains the missing m
   await app.press("id:tab-wasm");
   await app.waitFor("十进制 40");
 }, 45000);
+
+test("Ghostty renders the actual VT, then starts and disposes a shell on demand", async () => {
+  const app = await desktop();
+  await app.press("id:tab-terminal");
+  if (!native.includes("GhosttyTerminal")) {
+    await app.waitFor("当前宿主没有 Ghostty");
+    await app.press("id:tab-icons");
+    await app.waitFor("id:icon-Rocket");
+    return;
+  }
+  await app.waitFor("预览模式");
+  await app.wait(240);
+  await app.type("id:term-line", "preview-123");
+  await app.press("id:term-send");
+  await app.press("id:term-read");
+  await app.waitUntil(() => app.texts().some((s) =>
+    s.includes("终端就绪") && s.includes("preview-123") && !s.includes("\x1b[")
+  ));
+  await app.press("id:term-reset");
+  if (!native.includes("LocalPty")) return;
+  await app.press("id:term-toggle");
+  await app.waitFor("结束会话");
+  await app.type("id:term-line", host.platform.startsWith("windows") ? "echo NSH_^PTY_OK" : "echo NSH_''PTY_OK");
+  await app.submit("id:term-line");
+  for (let i = 0; i < 12; i++) {
+    await app.wait(180);
+    await app.press("id:term-read");
+    if (app.texts().some((s) => s.includes("NSH_PTY_OK"))) break;
+  }
+  expect(app.texts().some((s) => s.includes("NSH_PTY_OK"))).toBe(true);
+  await app.press("id:term-toggle");
+  await app.waitFor("预览模式");
+  await app.press("id:term-toggle");
+  await app.press("id:tab-icons");
+  await app.press("id:tab-terminal");
+  await app.waitFor("预览模式");
+}, 45000);

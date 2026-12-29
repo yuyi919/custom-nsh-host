@@ -8,6 +8,8 @@ publish = false
 
 [dependencies]
 nsh-core = { path = "../nsh/crates/nsh-core", features = ["declarations"] }
+nsh-ghostty = { version = "=0.10.0", default-features = false }
+portable-pty = "=0.9.0"
 fff-search = { version = "=0.12.1", default-features = false, features = ["ripgrep"] }
 tokio = { version = "1", features = ["rt"] }
 # Cranelift + one tracing collector. No WASI, components, WAT, pooling or disk cache.
@@ -19,3 +21,8 @@ quick-search = ["dep:quick-search"]
 
 [target.'cfg(windows)'.dependencies]
 quick-search = { path = "../quick-search", optional = true }
+
+# Match the two generated NSH workspace roots in prepare.py.
+[patch.crates-io]
+nsh-core = { path = "../nsh/crates/nsh-core" }
+nsh-base = { path = "../nsh/crates/nsh-base" }
