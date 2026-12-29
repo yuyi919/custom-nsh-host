@@ -44,19 +44,26 @@ impl AudioDeck {
 
     fn start(&mut self, input: Input, streaming: bool) -> Result<(), String> {
         self.check_output();
-        if self.output.is_none() {
-            self.output = Some(device::open(self.mix.clone())?);
-        }
+        // Commit the new device only after the decoder has acquired a slot.
+        // A busy/error return must not leave an idle device or replace a track.
+        let candidate = if self.output.is_none() {
+            Some(device::open(self.mix.clone())?)
+        } else {
+            None
+        };
         let rate = self.lock()?.rate;
         let asset = Asset::start(input, rate, streaming)?;
         let previous = self.lock()?.replace(Some(asset));
         drop(previous);
+        if candidate.is_some() {
+            self.output = candidate;
+        }
         self.device_error = false;
         Ok(())
     }
 
     fn check_output(&mut self) {
-        if self.output.as_ref().is_some_and(Output::failed) {
+        if self.output.as_mut().is_some_and(Output::failed) {
             self.stop();
             self.device_error = true;
         }
@@ -119,6 +126,9 @@ impl AudioDeck {
     pub fn status(&mut self) -> Result<AudioStatus, String> {
         self.check_output();
         let mut status = self.lock()?.status();
+        if self.output.is_none() {
+            status.rate = 0;
+        }
         if self.device_error {
             status.state = "error".into();
             status.error = "Audio: output device interrupted, reopen source".into();

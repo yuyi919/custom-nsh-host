@@ -7,6 +7,8 @@ import tarfile
 import tempfile
 import zipfile
 
+from virtual_audio import output, verify_signal
+
 WINDOWS = os.name == "nt"
 
 
@@ -36,9 +38,15 @@ def smoke(root):
         archive.extractall(root / "host", filter="data")
     env = dict(os.environ, NSH_HOST_DIR=str(root / "host"), GSK_RENDERER="cairo")
     env["PATH"] = str(install_cli(root)) + os.pathsep + env["PATH"]
-    for command in ("check", "build", "test"):
-        prefix = ["xvfb-run", "-a", "dbus-run-session", "--"] if not WINDOWS and command == "test" else []
-        subprocess.run(prefix + ["node", "playground", command], env=env, check=True, timeout=300)
+    for command in ("check", "build"):
+        subprocess.run(["node", "playground", command], env=env, check=True, timeout=300)
+    with output(env) as settings:
+        if not WINDOWS:
+            subprocess.run(["cargo", "test", "--locked", "--release", "--manifest-path", "native/Cargo.toml",
+                            "--lib", "--", "--include-ignored"], env=settings, check=True, timeout=3600)
+        prefix = [] if WINDOWS else ["xvfb-run", "-a", "dbus-run-session", "--"]
+        with verify_signal(settings):
+            subprocess.run(prefix + ["node", "playground", "test"], env=settings, check=True, timeout=300)
 
 
 if __name__ == "__main__":

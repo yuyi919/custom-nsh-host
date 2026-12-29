@@ -170,3 +170,52 @@ test("Ghostty renders the actual VT, then starts and disposes a shell on demand"
   await app.press("id:tab-terminal");
   await app.waitFor("预览模式");
 }, 45000);
+
+test("AudioDeck controls a real file and starts HTTP playback before EOF", async () => {
+  // NSH blocks all sockets by default. Use only the launcher's loopback server.
+  const app = await open("./App.tsx", { width: 1160, height: 790, network: "live" });
+  await app.press("id:tab-audio");
+  if (!native.includes("AudioDeck")) {
+    await app.waitFor("当前宿主没有 AudioDeck");
+    await app.press("id:tab-terminal");
+    return;
+  }
+  await app.waitFor("待播放");
+  await app.press("id:audio-url");
+  await app.type("id:audio-link", "file:///not-a-stream");
+  await app.press("id:audio-start");
+  await app.waitUntil(() => app.texts().some((s) => s.includes("HTTP(S) without embedded credentials")));
+  await app.press("id:audio-link-clear");
+  await app.press("id:audio-demo");
+  await app.waitUntil(() => app.texts().some((s) => s === "播放中" || s === "输出设备不可用"));
+  if (app.texts().includes("输出设备不可用")) {
+    // Hosted Windows runners do not always have an audio endpoint.
+    expect(host.requireAudio).toBe(false);
+    expect(app.texts().some((s) => s.includes("no default output device"))).toBe(true);
+    await app.press("id:tab-icons");
+    await app.waitFor("id:icon-Rocket");
+    return;
+  }
+  await app.waitFor("0:12");
+  await app.press("id:audio-toggle");
+  await app.waitFor("已暂停");
+  await app.press("id:audio-forward");
+  await app.waitUntil(() => app.texts().some((s) => /^0:0[5-9]$/.test(s)));
+  await app.press("id:audio-toggle");
+  await app.waitFor("播放中");
+  await app.press("id:audio-stop");
+  await app.waitFor("待播放");
+  await app.press("id:audio-url");
+  expect(/^http:\/\/127\.0\.0\.1:\d+\/live\.wav$/.test(host.streamUrl)).toBe(true);
+  await app.type("id:audio-link", host.streamUrl);
+  await app.press("id:audio-start");
+  await app.waitFor("播放中");
+  await app.waitUntil(() => app.texts().some((s) => /^0:0[1-9]$/.test(s)));
+  await app.waitUntil(() => app.texts().some((s) => s.includes("缓冲 ") && s.includes("kHz")));
+  await app.press("id:audio-demo-b");
+  await app.waitFor("probe-550.wav");
+  await app.waitFor("0:12");
+  await app.press("id:tab-icons");
+  await app.press("id:tab-audio");
+  await app.waitFor("待播放");
+}, 45000);

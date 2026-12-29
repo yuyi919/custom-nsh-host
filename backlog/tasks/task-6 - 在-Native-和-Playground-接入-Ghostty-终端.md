@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-29T17:37:07Z'
-updated_date: '2026-12-29T18:16:18Z'
+updated_date: '2026-12-29T18:27:51Z'
 labels:
   - P0
   - ghostty
@@ -44,4 +44,6 @@ ordinal: 6000
 Linux 独立 Rust 实测 3 项通过，覆盖拆开 UTF-8、VT 样式与光标、resize、权限限制、真实 Shell 收发与 wait。命令包含平台转义，只在执行结果中出现完整标记。锁定旧 SDK 的 5 项真实窗口测试通过。新宿主与 Windows 待验证。
 
 独立审查发现 Unix writer 析构补换行、ConPTY 关闭卡死与尾部输出风险，现已使用可取消的 fd 和后台回收，新增高输出和未提交输入回归、键盘路径及严格类型检查。Actions 52580748094 Linux Native 成功，Windows 运行到 PTY 测试后空屏；按 ConPTY 初始 DSR 请求增加握手，等待修订版验证。
+
+Windows 52583750312 的第二次回报已由空屏变为 cmd 语法错误，找出 cmd.exe 参数中路径分隔符的影响，改用平台路径逐段拼接。第二次独立审查确认两个 P1 已处理，并追加修复迟到的握手和持续输出情况下的退出检查。
 <!-- SECTION:NOTES:END -->

@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-29T17:37:25Z'
-updated_date: '2026-12-29T18:00:40Z'
+updated_date: '2026-12-29T18:27:50Z'
 labels:
   - P0
   - audio
@@ -35,3 +35,9 @@ ordinal: 8000
 <!-- SECTION:PLAN:BEGIN -->
 实现 Symphonia 解码、重采样、CPAL 设备输出、播放控制和 NSH 权限。用合成信号、错误样本和隔离的 Linux 音频输出验证，Windows 运行同一套原生断言和 UI。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Linux CPAL 经过 PulseAudio null sink 捕获。修正 ALSA 临时错误判定后，连续 8 次本地与未结束在线流播放均收到非静音样本。系统缺少输出时的失败路径另有独立回归。FFmpeg 将合成脉冲转成 MP3、FLAC、Ogg Vorbis、AAC、M4A，均解码成功，48 kHz 下前三者 96000 帧，后两者含编码延迟。
+<!-- SECTION:NOTES:END -->

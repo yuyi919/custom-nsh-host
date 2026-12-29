@@ -6,12 +6,52 @@ use std::{
 };
 use symphonia::core::{
     audio::SampleBuffer,
+    codecs::Decoder,
     errors::Error,
     formats::FormatOptions,
-    io::{MediaSource, MediaSourceStream},
+    io::{MediaSource, MediaSourceStream, ReadBytes, SeekBuffered},
     meta::{Limit, MetadataOptions},
-    probe::Hint,
+    probe::{Hint, Probe},
 };
+
+use symphonia::default::{
+    codecs::PcmDecoder,
+    formats::{AdtsReader, FlacReader, IsoMp4Reader, MpaReader, OggReader, WavReader},
+};
+
+// We do not need embedded pictures or ID3 text. Skip the tag as bytes instead
+// of materializing it in a metadata reader. Guard cumulative probe work too.
+fn skip_id3(stream: &mut MediaSourceStream) -> Result<(), String> {
+    let mut skipped = 0u64;
+    loop {
+        let mut header = [0; 10];
+        stream
+            .read_buf_exact(&mut header)
+            .map_err(|_| "Audio: unreadable stream header")?;
+        if &header[..3] != b"ID3" {
+            stream.seek_buffered_rel(-10);
+            return Ok(());
+        }
+        if header[6..].iter().any(|b| b & 128 != 0) {
+            return Err("Audio: invalid ID3 length".into());
+        }
+        let size = header[6..]
+            .iter()
+            .fold(0u64, |n, b| n * 128 + u64::from(*b));
+        let footer = if header[3] == 4 && header[5] & 16 != 0 {
+            10
+        } else {
+            0
+        };
+        skipped += 10 + size + footer;
+        if skipped > 16 * 1024 * 1024 {
+            return Err("Audio: ID3 metadata exceeds 16 MiB".into());
+        }
+        stream
+            .ignore_bytes(size + footer)
+            .map_err(|_| "Audio: truncated ID3 header")?;
+    }
+}
 
 /// Keep the fractional phase and previous sample across packet boundaries.
 /// The phase is a rational number: long streams never accumulate clock drift.
@@ -66,7 +106,20 @@ pub(super) fn decode(
     cancel: &AtomicBool,
     mut emit: impl FnMut(Frame) -> Result<(), String>,
 ) -> Result<(), String> {
-    let stream = MediaSourceStream::new(source, Default::default());
+    let seekable = source.is_seekable();
+    let mut stream = MediaSourceStream::new(source, Default::default());
+    skip_id3(&mut stream)?;
+    let mut probe = Probe::default();
+    probe.register_all::<AdtsReader>();
+    probe.register_all::<FlacReader>();
+    probe.register_all::<MpaReader>();
+    probe.register_all::<OggReader>();
+    probe.register_all::<WavReader>();
+    // The fragmented MP4 reader retains an index for every fragment. Never
+    // attach it to a potentially unbounded HTTP response.
+    if seekable {
+        probe.register_all::<IsoMp4Reader>();
+    }
     let mut hint = Hint::new();
     if !ext.is_empty() {
         hint.with_extension(ext);
@@ -79,21 +132,28 @@ pub(super) fn decode(
         limit_metadata_bytes: Limit::Maximum(1024 * 1024),
         limit_visual_bytes: Limit::Maximum(0),
     };
-    let mut format = symphonia::default::get_probe()
+    let mut format = probe
         .format(&hint, stream, &options, &meta)
         .map_err(|_| "Audio: unreadable format or invalid stream header")?
         .format;
-    let (id, mut decoder) = format
+    let (id, mut decoder, expected_frames) = format
         .tracks()
         .iter()
         .find_map(|track| {
             symphonia::default::get_codecs()
                 .make(&track.codec_params, &Default::default())
                 .ok()
-                .map(|codec| (track.id, codec))
+                .map(|codec| {
+                    let pcm = seekable
+                        && PcmDecoder::supported_codecs()
+                            .iter()
+                            .any(|entry| entry.codec == track.codec_params.codec);
+                    (track.id, codec, track.codec_params.n_frames.filter(|_| pcm))
+                })
         })
         .ok_or("Audio: no supported audio track")?;
     let mut converter: Option<Resampler> = None;
+    let mut decoded_frames = 0u64;
     loop {
         if cancel.load(Ordering::Acquire) {
             return Err("Audio: cancelled".into());
@@ -112,6 +172,7 @@ pub(super) fn decode(
         let data = decoder
             .decode(&packet)
             .map_err(|_| "Audio: corrupt or unsupported data")?;
+        decoded_frames += data.frames() as u64;
         let spec = *data.spec();
         let channels = spec.channels.count();
         if !(1..=8).contains(&channels)
@@ -135,6 +196,9 @@ pub(super) fn decode(
             }
             resampler.push(stereo, &mut emit)?;
         }
+    }
+    if expected_frames.is_some_and(|n| decoded_frames != n) {
+        return Err("Audio: truncated PCM data".into());
     }
     converter
         .ok_or("Audio: no decodable samples")?

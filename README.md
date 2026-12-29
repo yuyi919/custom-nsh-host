@@ -16,6 +16,14 @@
 - 应用可按包名直接导入上述模块。官方 CLI 不会自动从定制宿主生成这些入口。类型检查通过后仍需在对应 Native 实测调用，Windows 才提供 QuickSearch。
 - [选择逻辑](sdk/lib/runtime.mjs) 遇到显式 `NSH_BIN`、`NSH_BACKEND=cli`、需本地 Rust 构建的应用或依赖锁信息不足时跳过适配。自动下载仅适用于索引内的 Native 平台，CI 需设 `NSH_USE_PREBUILT=1`。显式 `NSH_HOST_DIR` 使用本地布局，跳过下载和入口生成，GPUI 还需目录内有 CLI。
 
+## 原生终端和音频
+
+用包含对应导出的 Native 构建运行 [Playground](playground/README.md)。试验分支的产物可通过 `node playground --ci=RUN_ID` 按编号选择。已发布 SDK 所含能力由所选二进制的 `native-modules.json` 决定。
+
+- `baldron-nsh-native` 提供 Ghostty 原生组件、离屏 VT 和显式授权的 `LocalPty`。只显示终端时无需启动 Shell。参考 [Terminal.tsx](playground/src/Terminal.tsx)。
+- `AudioDeck` 按需使用 Symphonia 解码、CPAL 输出，分别用 `playFile`、`streamFile`、`playUrl` 打开完整本地素材、长录音和 HTTP(S) 音频流。先声明音频和来源权限。用 `status()` 读取秒数与状态，结束时调用 `dispose()`。参考 [Audio.tsx](playground/src/Audio.tsx)。
+- [上游版本与接入边界](research/NATIVE-MODULES.md)记录了选型依据。构建时通过 Zig 0.17.x 编译 libghostty-vt，使用预构建产物不需要安装 Zig。
+
 ## Wasm 实验接口
 
 主分支的 Native 使用 Wasmtime。示例需要本仓库的 SDK 源码和导出 `WasmInstance` 的宿主。预发布 `0.0.3-dev.50217152568` 缺少这两个 Wasm 入口。Web 仅需支持该入口的 SDK 和浏览器的 WebAssembly。两个目标可以共用同一份 TSX，示例使用 [counter.wasm](native/tests/fixtures/counter.wasm) 的 `inc` 函数。

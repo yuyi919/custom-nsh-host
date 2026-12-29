@@ -30,11 +30,20 @@ node playground
 | 文件搜索 | 在默认的 [native](../native) 目录点 `lib.rs`，或输入自己的目录绝对路径和关键词 | Fff 返回相对路径和耗时，可复制完整路径。首次提交建立目录索引，查询新目录时替换旧索引 |
 | Wasm 实验 | 选地址 0x07，调用两次 inc。再写入 255，调用 inc。运行 GC 探针 | 内存从 40 增至 42，255 回绕为 0。GC 探针通过结构体和函数引用返回输入的 i32 |
 | Ghostty 终端 | 先在预览模式输入中文，读取屏幕、重置。点「启动本地 Shell」再输入 `echo hello` | 原生组件解析控制序列。Shell 使用 Windows 的 cmd.exe 或 Unix 的 /bin/sh，结束会话或切走标签时关闭 PTY |
+| 音频播放 | 点「测试音 A」，暂停、定位、继续、调音量，切换「测试音 B」 | 看输出峰值和输出时钟。停止或切走标签会释放设备 |
 | 宿主信息 | 查看构建来源、注册表和功能状态，复制诊断 | 可以核实本次真正选中的宿主。诊断不会包含搜索内容和工作区路径 |
 
 Windows 构建提供 QuickSearch 时，文件搜索会多出两个选项。用「拼音增强」在示例目录搜索 `zwcs` 可找到 `中文测试.txt`。选择「Windows 应用」后，首次提交非空关键词才会枚举快捷方式。不会启动应用、安装索引服务或请求提权。
 
 终端页需要包含 `GhosttyTerminal` 的 Native 构建。预览不执行命令。Playground 的 `process.execute` 显式允许启动系统 Shell，启动后输入的内容具有本地用户的执行权限，请只运行可信命令。自有应用若只需显示终端，可单独使用 `GhosttySession` 或 `GhosttyTerminal`，不必授予 Shell 权限。
+
+### 播放文件和直链
+
+需要在「宿主信息」看到 `AudioDeck`。两份测试音由启动器在本地生成，未点击播放前不会打开设备。可拖入音频文件或粘贴绝对路径，再点「载入播放」。本地支持 MP3、FLAC、PCM WAV、Ogg Vorbis、ADTS AAC 和 AAC M4A。完整解码后可定位，每首限制 256 MiB 双声道 f32 PCM，48 kHz 下约 11 分 39 秒。较长录音可切换为「顺序播放」。
+
+在「在线流媒体」输入 HTTP(S) 音频直链。播放时按需读取，待播 PCM 最多 3 秒，另有协议、容器与解码器工作内存。顺序播放和网络流没有定位功能，未知时长显示为 `–:––`。使用直链，重定向、HLS、DASH、在线 MP4 和 DRM 不在支持范围。卡住的网络读取设有 5 秒超时，停止和切换立即丢弃旧音源，遇到错误可重新载入。
+
+Playground 为本地开发明确允许音频、读取本地文件、对任意站点的 HTTP(S) GET 和启动 Shell。只在可信工作区运行。自有应用可按实际需要缩小 `fs.read`、`network.http` 和 `process.execute`。运行 `node playground test --ci=RUN_ID --filter=AudioDeck` 时，启动器只给该项测试开一个临时本机流，不需要对外访问音乐站点。设 `PLAYGROUND_REQUIRE_AUDIO=1` 使无输出端点也算作测试失败。
 
 ### 试用 MoonBit 解析器
 

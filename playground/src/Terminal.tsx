@@ -89,7 +89,7 @@ export function Terminal() {
     try {
       const data = pty.read();
       if (data.byteLength) term?.writeRaw(data);
-      else if (!pty.isAlive() && (pty.isDrained?.() ?? true)) {
+      if (!pty.isAlive() && (pty.isDrained?.() ?? !data.byteLength)) {
         stop();
         term?.write("\r\n[进程已退出]\r\n");
       }

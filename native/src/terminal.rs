@@ -39,7 +39,11 @@ fn command(sys: &System) -> Result<CommandBuilder, String> {
     #[cfg(windows)]
     let mut cmd = {
         let root = std::env::var_os("SystemRoot").ok_or("Windows system root unavailable")?;
-        let mut cmd = CommandBuilder::new(std::path::PathBuf::from(root).join("System32/cmd.exe"));
+        // cmd parses a forward slash before "cmd.exe" as a /c switch.
+        let path = std::path::PathBuf::from(root)
+            .join("System32")
+            .join("cmd.exe");
+        let mut cmd = CommandBuilder::new(path);
         cmd.arg("/D"); // Do not run the registry's AutoRun command.
         cmd
     };
@@ -259,8 +263,24 @@ impl LocalPty {
             .name("nsh-pty-in".into())
             .spawn(move || {
                 #[cfg(windows)]
-                if matches!(ack.recv_timeout(Duration::from_secs(3)), Ok(true)) {
-                    let _ = writer.write_all(b"\x1b[1;1R").and_then(|()| writer.flush());
+                loop {
+                    match ack.recv_timeout(Duration::from_millis(100)) {
+                        Ok(true) => {
+                            if writer
+                                .write_all(b"\x1b[1;1R")
+                                .and_then(|()| writer.flush())
+                                .is_err()
+                            {
+                                return;
+                            }
+                            break;
+                        }
+                        Ok(false) => break,
+                        Err(mpsc::RecvTimeoutError::Timeout) if !stop.load(Ordering::Acquire) => {
+                            continue;
+                        }
+                        Err(_) => return,
+                    }
                 }
                 while let Ok(bytes) = rx.recv() {
                     if stop.load(Ordering::Acquire) {

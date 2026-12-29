@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-29T17:37:07Z'
-updated_date: '2026-12-29T18:00:38Z'
+updated_date: '2026-12-29T18:27:51Z'
 labels:
   - P0
   - audio
@@ -37,3 +37,9 @@ ordinal: 7000
 <!-- SECTION:PLAN:BEGIN -->
 沿用 ADR-2。先建立单输出时钟、状态与取消协议，再接入文件和网络读取。Playground 显式播放，不自动联网。按双平台产物、无设备行为、虚拟输出和独立复审分别验收。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+第三方审查已逐项修正。Linux 临时虚拟声卡联测全部 26 项原生测试通过，实际播放测试含设备输出、五种转码样本、断流、权限和无设备。试验版窗口可载入本地和 HTTP 后切回本地，真实扬声器听感未验证。
+<!-- SECTION:NOTES:END -->

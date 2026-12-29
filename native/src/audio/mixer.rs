@@ -29,6 +29,9 @@ impl Track {
         }
     }
     fn take(&mut self, rate: u32) -> Option<Frame> {
+        if self.asset.error().is_some() {
+            return None;
+        }
         let frame = if let Some(queue) = &self.asset.queue {
             if self.buffering
                 && queue.len() < (rate / 5) as usize

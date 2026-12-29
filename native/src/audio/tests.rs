@@ -66,6 +66,11 @@ fn decode_pcm_and_invalid_data() {
     assert_eq!(frames[6], [-0.25; 2]);
     assert_eq!(frames[12], [0.; 2]);
     assert!(decode(vec![0xff; 300], &mut frames).is_err());
+    let mut short = wav(2);
+    short.truncate(20_000);
+    assert!(decode(short, &mut frames).is_err());
+    let id3 = b"ID3\x04\0\0\x7f\x7f\x7f\x7f".to_vec();
+    assert!(decode(id3, &mut frames).unwrap_err().contains("ID3"));
 }
 
 #[test]
@@ -93,10 +98,20 @@ fn permissions_before_output_or_io() {
     assert!(Input::network(&sys, "file:///clip.mp3").is_err());
     assert!(Input::network(&sys, "https://user:password@example.com/media").is_err());
     assert!(Input::network(&System::default(), "https://example.com/live").is_ok());
-    assert!(Input::file(&sys, "missing.wav").is_err());
+    let file = sample("grant");
+    let local = file.0.to_string_lossy();
+    Arc::make_mut(&mut sys.access).declared.fs.read.clear();
+    assert!(Input::file(&sys, &local).is_err());
+    Arc::make_mut(&mut sys.access)
+        .declared
+        .fs
+        .read
+        .push(file.0.parent().unwrap().to_string_lossy().into_owned());
+    assert!(Input::file(&sys, &local).is_ok());
     deck.stop();
     deck.stop();
     assert_eq!(deck.status().unwrap().state, "stopped");
+    assert_eq!(deck.status().unwrap().rate, 0);
 }
 
 /// Serve a chunk without ever sending the terminating zero chunk until
@@ -139,8 +154,12 @@ fn server(
                 thread::sleep(Duration::from_millis(2));
             }
         }
-        let _ = rx.recv_timeout(Duration::from_secs(7));
-        let _ = client.write_all(b"0\r\n\r\n");
+        if matches!(
+            rx.recv_timeout(Duration::from_secs(15)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        ) {
+            let _ = client.write_all(b"0\r\n\r\n");
+        }
     });
     (
         Input::network(&System::default(), &url).unwrap(),
@@ -151,7 +170,9 @@ fn server(
 
 #[test]
 fn live_starts_before_eof_backpressures_and_cancels_on_replace() {
-    let (input, release, server) = server("200 OK", wav(10));
+    let mut beginning = wav(10);
+    beginning.truncate(64_044);
+    let (input, release, server) = server("200 OK", beginning);
     let asset = Asset::start(input, 8000, true).unwrap();
     let mut mix = Mixer::new(8000);
     mix.replace(Some(asset.clone()));
@@ -235,7 +256,11 @@ fn output_callback_advances_while_online_response_is_open() {
         vec![path.0.parent().unwrap().to_string_lossy().into_owned()];
     deck.play_file(sys, path.0.to_string_lossy().into_owned())
         .unwrap();
-    wait(|| deck.status().unwrap().position > 0.25);
+    wait(|| {
+        let s = deck.status().unwrap();
+        assert_ne!(s.state, "error", "{s:?}");
+        s.position > 0.25
+    });
     deck.pause().unwrap();
     let at = deck.status().unwrap().position;
     thread::sleep(Duration::from_millis(100));
@@ -244,12 +269,17 @@ fn output_callback_advances_while_online_response_is_open() {
     deck.set_volume(0.35).unwrap();
     deck.resume().unwrap();
     wait(|| deck.status().unwrap().state == "ended");
-    let (input, release, server) = server("200 OK", wav(10));
+    let mut beginning = wav(10);
+    beginning.truncate(64_044);
+    let (input, release, server) = server("200 OK", beginning);
     deck.start(input, true).unwrap();
-    wait(|| deck.status().unwrap().position > 0.3);
-    assert!(deck.status().unwrap().peak > 0.);
+    wait(|| {
+        let status = deck.status().unwrap();
+        status.position > 0.3 && status.peak > 0.
+    });
     deck.stop();
     assert_eq!(deck.status().unwrap().state, "stopped");
+    assert_eq!(deck.status().unwrap().rate, 0);
     drop(release);
     server.join().unwrap();
 }
@@ -280,4 +310,105 @@ fn missing_output_is_reported_without_io() {
             .unwrap()
             .success()
     );
+}
+
+#[test]
+fn premature_http_close_is_an_error_and_stops_buffered_pcm() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/short.wav", listener.local_addr().unwrap());
+    let (finish, rx) = mpsc::channel::<()>();
+    let server = thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        for line in BufReader::new(&socket).lines() {
+            if line.unwrap().is_empty() {
+                break;
+            }
+        }
+        let bytes = wav(8);
+        write!(
+            socket,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: audio/wav\r\n\r\n",
+            bytes.len()
+        )
+        .unwrap();
+        socket.write_all(&bytes[..32_000]).unwrap();
+        let _ = rx.recv_timeout(Duration::from_secs(5));
+    });
+    let input = Input::network(&System::default(), &url).unwrap();
+    let asset = Asset::start(input, 8000, true).unwrap();
+    let mut mixer = Mixer::new(8000);
+    mixer.replace(Some(asset.clone()));
+    wait(|| asset.queue.as_ref().unwrap().len() > 2000);
+    assert_ne!(mixer.next(), [0.; 2]);
+    drop(finish);
+    server.join().unwrap();
+    wait(|| asset.result.get().is_some());
+    assert_eq!(mixer.status().state, "error");
+    let at = mixer.status().position;
+    for _ in 0..2048 {
+        assert_eq!(mixer.next(), [0.; 2]);
+    }
+    assert_eq!(mixer.status().position, at);
+    mixer.replace(Some(Asset::clip(vec![[0.5; 2]; 8])));
+    assert_ne!(mixer.next(), [0.; 2]);
+    assert_eq!(mixer.status().state, "playing");
+}
+
+#[test]
+fn cancelling_a_stalled_read_releases_the_worker() {
+    let (input, release, server) = server("200 OK", wav(10)[..20_000].to_vec());
+    let asset = Asset::start(input, 8000, true).unwrap();
+    wait(|| asset.queue.as_ref().unwrap().len() > 1000);
+    // Give the reader a chance to block on a partial response. Do not
+    // release the server until the bounded read timeout has fired.
+    thread::sleep(Duration::from_millis(80));
+    let mut mix = Mixer::new(8000);
+    mix.replace(Some(asset.clone()));
+    mix.replace(None);
+    wait(|| asset.result.get().is_some());
+    assert!(asset.error().is_some());
+    drop(release);
+    server.join().unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires FFmpeg for synthetic format fixtures"]
+fn common_file_formats_decode_at_device_rate() {
+    use std::process::{Command, Stdio};
+    let input = sample("formats");
+    for ext in ["mp3", "flac", "aac", "ogg", "m4a"] {
+        let temp = Temp(input.0.with_extension(ext));
+        let status = Command::new("ffmpeg")
+            .args(["-nostdin", "-loglevel", "error", "-n", "-i"])
+            .arg(&input.0)
+            .args(["-ar", "44100", "-ac", "2"])
+            .arg(&temp.0)
+            .stdin(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "{ext}");
+        let mut frames = 0usize;
+        let mut peak = 0f32;
+        decode::decode(
+            Box::new(fs::File::open(&temp.0).unwrap()),
+            ext,
+            48000,
+            &AtomicBool::new(false),
+            |frame| {
+                frames += 1;
+                peak = peak.max(frame[0].abs());
+                Ok(())
+            },
+        )
+        .unwrap_or_else(|e| panic!("{ext}: {e}"));
+        eprintln!("{ext}: {frames} frames, peak {peak}");
+        assert!(
+            frames.abs_diff(96_000) < 5000 && peak > 0.01,
+            "{ext} {frames} {peak}"
+        );
+        if ext == "mp3" || ext == "flac" {
+            assert_eq!(frames, 96_000, "{ext} gapless trim")
+        }
+    }
 }

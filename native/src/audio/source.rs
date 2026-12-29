@@ -146,6 +146,15 @@ impl Read for Forward {
             .get_mut()
             .map_err(|_| io::Error::other("Stream closed"))?
             .read(bytes)
+            .map_err(|e| {
+                // An HTTP framing error is not the normal EOF that Symphonia
+                // itself turns into UnexpectedEof at the end of a track.
+                if e.kind() == io::ErrorKind::UnexpectedEof {
+                    io::ErrorKind::ConnectionAborted.into()
+                } else {
+                    e
+                }
+            })
     }
 }
 impl Seek for Forward {
