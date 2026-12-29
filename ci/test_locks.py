@@ -1,0 +1,21 @@
+"""Catch incompatible DX12 types before the Windows compiler reaches wgpu-hal."""
+from pathlib import Path
+import tomllib
+import unittest
+
+
+class WindowsLocks(unittest.TestCase):
+    def test_d3d12_windows_crate_matches_allocator(self):
+        for lock in (Path(__file__).resolve().parents[1] / "locks").glob("*.lock"):
+            packages = tomllib.loads(lock.read_text(encoding="utf8"))["package"]
+            for hal in (p for p in packages if p["name"] == "wgpu-hal"):
+                for dep in hal.get("dependencies", []):
+                    if dep.split()[0] != "gpu-allocator":
+                        continue
+                    with self.subTest(lock=lock.name, hal=hal["version"]):
+                        allocator, = [p for p in packages if p["name"] == "gpu-allocator"
+                                      and dep in (p["name"], f'{p["name"]} {p["version"]}')]
+                        # The two crates exchange ID3D12Device values directly.
+                        def windows(pkg):
+                            return [d for d in pkg["dependencies"] if d.split()[0] == "windows"]
+                        self.assertEqual(windows(hal), windows(allocator))
