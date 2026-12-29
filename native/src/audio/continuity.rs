@@ -232,3 +232,28 @@ fn mixed_output_is_finite_limited_and_post_gain() {
     mix.volume(1.).unwrap();
     assert_eq!(mix.next(), [0.; 2]);
 }
+
+#[test]
+fn resuming_an_ended_clip_with_a_pending_queue_never_rewinds() {
+    for ready in [false, true] {
+        let mut mix = engine(vec![[0.25; 2]]);
+        mix.set_crossfade(0.).unwrap();
+        assert_eq!(mix.pull(), Some([0.25; 2]));
+        let next = Asset::fixture(false, None);
+        mix.queue(next.clone()).unwrap();
+        mix.paused = true;
+        if ready {
+            next.result.set(Ok(vec![[0.75; 2]])).unwrap();
+        }
+        mix.resume().unwrap();
+        if !ready {
+            assert_eq!(mix.pull(), None);
+            next.result.set(Ok(vec![[0.75; 2]])).unwrap();
+        }
+        assert_eq!(mix.pull(), Some([0.75; 2]));
+        mix.resume_pending(true).unwrap();
+        assert_eq!(mix.pull(), None);
+        mix.resume_pending(false).unwrap();
+        assert_eq!(mix.pull(), Some([0.75; 2]));
+    }
+}

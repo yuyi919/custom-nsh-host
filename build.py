@@ -71,6 +71,11 @@ def main():
                              "GhosttySession", "LocalPty", "AudioDeck", "FileTools"})
             if not required <= exports["baldron-nsh-native"] or "Icon" not in exports["nsh-icon"]:
                 raise ValueError("Incomplete Native registry")
+            declarations = next(s["declarations"] for s in sets if s["specifier"] == "baldron-nsh-native")
+            for method in ("setLoop", "queueFile", "transition", "setMix", "gitStatus", "analyze", "preview",
+                           "copyFile", "verifyArchive", "verifySha256"):
+                if f"  {method}(" not in declarations:
+                    raise ValueError(f"Missing Native method {method}")
             path = target / "native-modules.json"
             path.write_bytes(description)
             archive.add(path, arcname=path.name)

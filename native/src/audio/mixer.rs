@@ -156,12 +156,26 @@ impl Mixer {
         self.peak = 0.;
         Ok(())
     }
+    pub fn failed(&self) -> bool {
+        self.track
+            .as_ref()
+            .is_some_and(|t| t.asset.error().is_some())
+    }
+    #[cfg(test)]
     pub fn resume(&mut self) -> Result<(), String> {
+        self.resume_pending(false)
+    }
+    pub fn resume_pending(&mut self, pending: bool) -> Result<(), String> {
+        let queued = self
+            .queued
+            .as_ref()
+            .is_some_and(|t| t.asset.result.get().is_none())
+            || self.ready().is_some();
         let current = self.track.as_mut().ok_or("Audio: no track")?;
         if let Some(err) = current.asset.error() {
             return Err(err.into());
         }
-        if current.finished() {
+        if current.finished() && !queued && !pending {
             if current.asset.queue.is_some() {
                 return Err("Audio: reopen an ended stream".into());
             }

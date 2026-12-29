@@ -73,6 +73,8 @@ function generate(dir, label, streamUrl) {
     writeFileSync(join(info.samples, "sample10.csv"), '名称,数量,标签\n文档,2,"本地, 示例"\n图片,1,PNG\n');
     writeFileSync(join(info.samples, "示例.png"), readFileSync(join(app, "preview.png")));
   }
+  info.advancedAudio = manifest.sets.some((s) => s.specifier === "baldron-nsh-native" &&
+    s.declarations?.includes("setMix(") && s.declarations?.includes("queueFile("));
   info.clips = native.includes("AudioDeck") ? makeAudio(out) : [];
   info.streamUrl = streamUrl;
   info.requireAudio = process.env.PLAYGROUND_REQUIRE_AUDIO === "1";

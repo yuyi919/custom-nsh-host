@@ -36,29 +36,42 @@ impl Frames {
         self.ready.store(false, Ordering::Release);
         while self.data.pop().is_some() {}
     }
+    // Always re-evaluate readiness under the same lock used by seek/replace.
+    // The hardware can lower its block size after the producer has prefilled.
+    fn fill(&self, mixer: &mut Mixer) -> bool {
+        if mixer.failed() {
+            self.flush();
+            return true;
+        }
+        if self.paused.load(Ordering::Acquire) {
+            return true;
+        }
+        let target = self.target.load(Ordering::Relaxed);
+        let available = target.saturating_sub(self.data.len());
+        let mut idle = available == 0;
+        for _ in 0..available.min(256) {
+            let Some(frame) = mixer.pull() else {
+                idle = true;
+                break;
+            };
+            // Single producer. The callback can only free more space.
+            self.data.push(frame).expect("reserved audio queue space");
+        }
+        if mixer.failed() {
+            self.flush();
+            return true;
+        }
+        if self.data.len() >= target || (idle && !self.data.is_empty()) {
+            self.ready.store(true, Ordering::Release);
+        }
+        idle
+    }
     fn render(&self, mix: &Shared) {
         while !self.stop.load(Ordering::Acquire) {
-            let target = self.target.load(Ordering::Relaxed);
-            let available = target.saturating_sub(self.data.len());
-            let mut idle = available == 0;
-            if available != 0 && !self.paused.load(Ordering::Acquire) {
+            let idle = {
                 let Ok(mut mixer) = mix.lock() else { return };
-                for _ in 0..available.min(256) {
-                    let Some(frame) = mixer.pull() else {
-                        idle = true;
-                        break;
-                    };
-                    // Single producer, the callback can only free more space.
-                    if self.data.push(frame).is_err() {
-                        return;
-                    }
-                }
-                if self.data.len() >= target || (idle && !self.data.is_empty()) {
-                    self.ready.store(true, Ordering::Release);
-                }
-            } else if self.paused.load(Ordering::Acquire) {
-                idle = true;
-            }
+                self.fill(&mut mixer)
+            };
             if idle {
                 thread::park_timeout(Duration::from_millis(
                     if self.data.is_empty() || self.paused.load(Ordering::Relaxed) {
@@ -264,4 +277,44 @@ fn callback_keeps_rendered_frames_while_control_lock_is_busy() {
         frames.stop.store(true, Ordering::Release);
     }
     worker.join().unwrap();
+}
+
+#[test]
+fn smaller_callback_can_arm_an_already_full_queue() {
+    let frames = Frames::new(48000);
+    let mut mix = Mixer::new(48000);
+    mix.replace(Some(super::Asset::clip(vec![[0.5; 2]; 4000])));
+    for _ in 0..4 {
+        assert!(!frames.fill(&mut mix));
+    }
+    assert_eq!(frames.data.len(), 1024);
+    assert!(!frames.ready.load(Ordering::Acquire));
+    let mut block = [0f32; 256];
+    frames.consume(&mut block, 2, 48000);
+    assert_eq!(frames.target.load(Ordering::Acquire), 960);
+    assert!(frames.fill(&mut mix));
+    frames.consume(&mut block, 2, 48000);
+    assert!(block.iter().all(|v| *v > 0.));
+}
+
+#[test]
+fn failed_stream_discards_output_even_when_paused_or_full() {
+    for paused in [true, false] {
+        let frames = Frames::new(8000);
+        let mut mix = Mixer::new(8000);
+        let stream = super::Asset::fixture(true, None);
+        for _ in 0..3000 {
+            stream.queue.as_ref().unwrap().push([0.75; 2]).unwrap();
+        }
+        mix.replace(Some(stream.clone()));
+        frames.fill(&mut mix);
+        assert_eq!(frames.data.len(), 200);
+        frames.paused.store(paused, Ordering::Release);
+        mix.paused = paused;
+        stream.result.set(Err("stream closed".into())).unwrap();
+        assert!(mix.resume_pending(true).is_err());
+        frames.fill(&mut mix);
+        assert!(frames.data.is_empty());
+        assert!(!frames.ready.load(Ordering::Acquire));
+    }
 }

@@ -291,3 +291,64 @@ test("FileTools copies and verifies only new files in the test app data director
   await app.waitFor("bundle.zip");
   await app.waitFor("example.json");
 }, 45000);
+
+test("AudioStudio loops, preloads, crossfades and changes mixer parameters", async () => {
+  if (!host.advancedAudio) return;
+  const app = await desktop();
+  await app.press("id:tab-audio");
+  await app.press("id:audio-studio");
+  await app.waitFor("立体声与效果");
+  await app.press("id:audio-space");
+  await app.waitFor("270 ms");
+  await app.waitFor("8000 Hz");
+  await app.waitFor("135%");
+  await app.drag("id:audio-pan", { x: -110 });
+  await app.waitUntil(() => app.texts().some((s) => s.startsWith("左 ")));
+  await app.press("id:audio-reset-mix");
+  await app.waitFor("旁路");
+  await app.waitFor("240 ms");
+  await app.press("id:audio-demo");
+  await app.waitUntil(() => app.texts().some((s) => s === "播放中" || s === "输出设备不可用"));
+  if (app.texts().includes("输出设备不可用")) {
+    expect(host.requireAudio).toBe(false);
+    expect(app.texts().some((s) => s.includes("no default output device"))).toBe(true);
+    return;
+  }
+  await app.press("id:audio-soft");
+  await app.waitFor("3200 Hz");
+  await app.press("id:audio-playback");
+  await app.press("id:audio-loop-all");
+  await app.waitFor("0.000 – 12.000 s");
+  await app.press("id:audio-loop-clear");
+  await app.waitFor("当前未循环");
+  await app.clear("id:audio-b");
+  await app.type("id:audio-b", "1");
+  await app.press("id:audio-loop");
+  await app.waitUntil(() => app.texts().some((s) => s.includes("span at least one frame")));
+  await app.clear("id:audio-b");
+  await app.type("id:audio-b", "2.25");
+  await app.press("id:audio-loop");
+  await app.waitFor("2.000 – 2.250 s");
+  await app.waitUntil(() => app.texts().some((s) => /^循环 × [1-9]/.test(s)));
+  await app.press("id:audio-queue-demo");
+  await app.waitFor("下一首已就绪");
+  await app.press("id:audio-clear-queue");
+  await app.waitFor("尚未预载");
+  await app.press("id:audio-queue");
+  await app.waitFor("下一首已就绪");
+  await app.press("id:audio-mini-toggle");
+  await app.waitFor("已暂停");
+  await app.press("id:audio-transition");
+  await app.waitFor("正在交叉渐隐");
+  await app.press("id:audio-mini-toggle");
+  // NSH test advances its own timers faster than the hardware output clock.
+  await app.waitFor("probe-550.wav", { timeout: 20000 });
+  await app.waitFor("尚未预载");
+  await app.press("id:audio-mini-stop");
+  await app.waitFor("待播放");
+  await app.press("id:audio-studio");
+  await app.waitFor("3200 Hz");
+  await app.press("id:tab-icons");
+  await app.press("id:tab-audio");
+  await app.waitFor("待播放");
+}, 60000);

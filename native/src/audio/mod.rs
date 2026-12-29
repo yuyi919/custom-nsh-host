@@ -107,7 +107,7 @@ impl AudioDeck {
     pub fn play_file(&mut self, sys: System, path: String) -> Result<(), String> {
         self.start(Input::file(&sys, &path)?, false)
     }
-    /// Play a long recording sequentially using at most three seconds of queued audio.
+    /// Play a long recording sequentially with a three-second decoder queue plus the device queue.
     pub fn stream_file(&mut self, sys: System, path: String) -> Result<(), String> {
         self.start(Input::file(&sys, &path)?, true)
     }
@@ -129,11 +129,8 @@ impl AudioDeck {
     /// Resume paused playback, or replay a finished local clip.
     pub fn resume(&self) -> Result<(), String> {
         let mut mixer = self.lock()?;
-        if mixer.paused && self.output.as_ref().is_some_and(|o| o.pending() > 0) {
-            mixer.paused = false;
-        } else {
-            mixer.resume()?;
-        }
+        let pending = self.output.as_ref().is_some_and(|o| o.pending() > 0);
+        mixer.resume_pending(pending)?;
         if let Some(output) = &self.output {
             output.pause(false);
         }
@@ -220,6 +217,9 @@ impl AudioDeck {
         let mut mix = self.lock()?;
         let mut status = mix.status();
         if let Some(output) = &self.output {
+            if status.state == "error" {
+                output.flush();
+            }
             status.output_buffered = output.pending() as f64 / mix.rate as f64;
             if status.state == "ended" && status.output_buffered > 0. {
                 status.state = if mix.paused { "paused" } else { "playing" }.into();
