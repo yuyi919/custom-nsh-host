@@ -1,7 +1,7 @@
 //! Bounded, read-only previews. No external programs, remote resources or extraction.
 use super::*;
 use base64::prelude::*;
-use image::{ImageFormat, ImageReader};
+use image::{ImageDecoder, ImageFormat, ImageReader, metadata::Orientation};
 use std::io::{Cursor, Read};
 
 const TEXT: usize = 32 * 1024;
@@ -30,23 +30,40 @@ fn dimensions(w: u32, h: u32) -> Result<(), String> {
 }
 
 fn image_preview(data: &[u8], format: ImageFormat, result: &mut FilePreview) -> Result<(), String> {
-    let reader = || ImageReader::with_format(Cursor::new(data), format);
-    let (width, height) = reader()
-        .into_dimensions()
-        .map_err(|_| "Preview: damaged image header")?;
-    dimensions(width, height)?;
-    let mut reader = reader();
+    let mut reader = ImageReader::with_format(Cursor::new(data), format);
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(IMAGE_EDGE);
     limits.max_image_height = Some(IMAGE_EDGE);
     limits.max_alloc = Some(96 * 1024 * 1024);
     reader.limits(limits);
-    let bitmap = reader
-        .decode()
+    let mut decoder = reader
+        .into_decoder()
+        .map_err(|_| "Preview: damaged or oversized image header")?;
+    let (mut width, mut height) = decoder.dimensions();
+    dimensions(width, height)?;
+    if decoder.total_bytes() > 96 * 1024 * 1024 {
+        return Err("Preview: image exceeds 96 MiB decoded".into());
+    }
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let bitmap = image::DynamicImage::from_decoder(decoder)
         .map_err(|_| "Preview: corrupt or oversized image")?;
+    let rotate = matches!(
+        orientation,
+        Orientation::Rotate90
+            | Orientation::Rotate270
+            | Orientation::Rotate90FlipH
+            | Orientation::Rotate270FlipH
+    );
+    let mut thumbnail = if rotate {
+        let small = bitmap.thumbnail(width.min(248), height.min(420));
+        std::mem::swap(&mut width, &mut height);
+        small
+    } else {
+        bitmap.thumbnail(width.min(420), height.min(248))
+    };
+    thumbnail.apply_orientation(orientation);
     let mut png = Cursor::new(Vec::new());
-    bitmap
-        .thumbnail(width.min(420), height.min(248))
+    thumbnail
         .write_to(&mut png, ImageFormat::Png)
         .map_err(|_| "Preview: thumbnail failed")?;
     result.kind = "image".into();
@@ -219,11 +236,11 @@ pub(super) fn preview(scope: &Scope, path: &Path) -> Result<FilePreview, String>
     let text = text_prefix(&data, result.truncated)?;
     match ext.as_str() {
         "json" if !result.truncated => {
-            let value: serde_json::Value =
-                serde_json::from_str(text).map_err(|_| "Preview: invalid JSON")?;
+            // Preserve duplicate keys, number tokens and the original order.
+            // Re-serializing a Value would silently normalize the document.
+            serde_json::from_str::<serde_json::Value>(text).map_err(|_| "Preview: invalid JSON")?;
             result.kind = "json".into();
-            result.text =
-                serde_json::to_string_pretty(&value).map_err(|_| "Preview: formatting failed")?;
+            result.text = text.to_owned();
         }
         "csv" | "tsv" => table(text, if ext == "csv" { b',' } else { b'\t' }, &mut result)?,
         "obj" => {
@@ -274,7 +291,9 @@ mod tests {
         assert_eq!(p.text.len(), TEXT - 1);
         let data = load("doc.json", br#"{"tag":[12345]}"#).unwrap();
         assert_eq!(data.kind, "json");
-        assert!(data.text.contains("\n  \"tag\": ["));
+        assert_eq!(data.text, r#"{"tag":[12345]}"#);
+        let raw = r#"{"a":1234567890123456789012345,"a":1.2300,"flag":true}"#;
+        assert_eq!(load("numbers.json", raw.as_bytes()).unwrap().text, raw);
         assert!(load("bad.json", b"{").is_err());
         let table = load("table.csv", "序号,结果\r\n1,\"a,b\"\n".as_bytes()).unwrap();
         assert_eq!(table.text, "序号  │  结果\n1  │  a,b");
@@ -301,6 +320,29 @@ mod tests {
         assert_eq!(archive.kind, "archive");
     }
     #[test]
+    fn jpeg_orientation_is_reflected_in_preview() {
+        let mut jpeg = Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(90, 40)
+            .write_to(&mut jpeg, ImageFormat::Jpeg)
+            .unwrap();
+        // APP1 marker, EXIF, little-endian TIFF, one orientation entry (6).
+        let app1=b"\xff\xe1\x00\x22Exif\x00\x00II\x2a\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00\x00\x00\x00\x00";
+        jpeg.get_mut().splice(2..2, app1.iter().copied());
+        let mut out = FilePreview::default();
+        image_preview(jpeg.get_ref(), ImageFormat::Jpeg, &mut out).unwrap();
+        assert_eq!((out.width, out.height), (40, 90));
+        let thumb = BASE64_STANDARD
+            .decode(
+                out.thumbnail
+                    .strip_prefix("data:image/png;base64,")
+                    .unwrap(),
+            )
+            .unwrap();
+        let decoded = image::load_from_memory(&thumb).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (40, 90));
+    }
+
+    #[test]
     fn bounded_image_decode_and_thumbnail() {
         let temp = tempfile::tempdir().unwrap();
         let scope = grant(temp.path());
@@ -324,6 +366,11 @@ mod tests {
         assert!(thumb.width() <= 420 && thumb.height() <= 248);
         fs::write(&p, &buf.get_ref()[..34]).unwrap();
         assert!(preview(&scope, &p).is_err());
+        let too_wide = temp.path().join("wide.png");
+        image::DynamicImage::new_luma8(IMAGE_EDGE + 1, 1)
+            .save(&too_wide)
+            .unwrap();
+        assert!(preview(&scope, &too_wide).is_err());
         assert!(dimensions(8193, 1).is_err());
         assert!(dimensions(8000, 3000).is_err());
         let huge = temp.path().join("huge.png");

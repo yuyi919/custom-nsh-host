@@ -1,12 +1,13 @@
 import { type ScrollRef, mount, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Window } from "nsh/desktop";
-import { Headphones, Boxes, Braces, ChevronRight, FolderSearch, LayoutGrid, Monitor, Radio, Terminal as TerminalIcon } from "nsh-icon-lucide";
+import { Files as Documents, Headphones, Boxes, Braces, ChevronRight, FolderSearch, LayoutGrid, Monitor, Radio, Terminal as TerminalIcon } from "nsh-icon-lucide";
 import { host } from "./generated/host";
 import { color, row, center, compact, focus, Glyph } from "./src/ui";
 import { Icons } from "./src/Icons";
 import { Audio } from "./src/Audio";
 import { Terminal } from "./src/Terminal";
 import { Files } from "./src/Files";
+import { Workbench } from "./src/Workbench";
 import { Wasm } from "./src/Wasm";
 import { Runtime } from "./src/Runtime";
 
@@ -16,6 +17,7 @@ const tabs = [
   { id: "terminal", name: "Ghostty 终端", icon: TerminalIcon },
   { id: "audio", name: "音频播放", icon: Headphones },
   { id: "wasm", name: "Wasm 实验", icon: Braces },
+  { id: "tools", name: "文件工具", icon: Documents },
   { id: "runtime", name: "宿主信息", icon: Radio },
 ];
 
@@ -88,6 +90,7 @@ function Playground() {
           <If when={active() === "terminal"}><Terminal /></If>
           <If when={active() === "audio"}><Audio /></If>
           <If when={active() === "wasm"}><Wasm /></If>
+          <If when={active() === "tools"}><Workbench /></If>
           <If when={active() === "runtime"}><Runtime /></If>
         </View>
       </Scroll>

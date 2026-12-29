@@ -68,6 +68,23 @@ impl Scope {
         }
         let name = root.file_name().ok_or("FileTools: invalid file name")?;
         let parent = root.parent().ok_or("FileTools: missing parent")?;
+        // A file grant need not grant directory enumeration (e.g. Apple's
+        // file picker). Match NSH's search-only directory handle on Apple.
+        #[cfg(target_vendor = "apple")]
+        let dir = {
+            use nix::{
+                fcntl::{OFlag, open},
+                sys::stat::Mode,
+            };
+            let flags = OFlag::from_bits_retain(nix::libc::O_SEARCH)
+                | OFlag::O_DIRECTORY
+                | OFlag::O_NOFOLLOW
+                | OFlag::O_CLOEXEC;
+            let fd = open(parent, flags, Mode::empty())
+                .map_err(|_| "FileTools: cannot search parent")?;
+            Dir::from_std_file(fd.into())
+        };
+        #[cfg(not(target_vendor = "apple"))]
         let dir = Dir::open_ambient_dir(parent, cap_std::ambient_authority())
             .map_err(|_| "FileTools: cannot open parent")?;
         let file = dir
@@ -228,4 +245,20 @@ fn registry_declarations() {
             "FileTools declaration missing {name}"
         );
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn named_file_does_not_require_listing_parent() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("read.txt");
+    std::fs::write(&file, "ok").unwrap();
+    let mut scope = grant(dir.path());
+    Arc::make_mut(&mut scope.access).declared.fs.read = vec![display(&file).unwrap()];
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o111)).unwrap();
+    let result = preview::preview(&scope, &file);
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(result.unwrap().text, "ok");
+    assert!(listing::list(&scope, dir.path(), 0).is_err());
 }

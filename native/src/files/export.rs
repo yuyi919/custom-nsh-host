@@ -227,6 +227,9 @@ pub(super) fn open_zip(mut file: fs::File, len: u64) -> Result<ZipArchive<fs::Fi
 pub(super) fn verify(scope: &Scope, path: &Path) -> Result<u32, String> {
     let (_, file, len) = scope.regular(path)?;
     let mut archive = open_zip(file, len)?;
+    archive
+        .validate_header_consistency()
+        .map_err(|_| "ZIP: inconsistent local and central headers")?;
     let mut remaining = ZIP_LIMIT;
     let mut count = 0u32;
     for n in 0..archive.len() {
@@ -323,9 +326,19 @@ mod tests {
         drop(member);
         drop(zip);
         let mut damaged = fs::read(path).unwrap();
+        let bad_local = root.join("bad-local.zip");
+        let mut local = damaged.clone();
+        local[14] ^= 1; // local CRC only
+        fs::write(&bad_local, local).unwrap();
+        assert!(verify(&scope, &bad_local).is_err());
         let start = damaged.windows(4).position(|v| v == b"PK\x01\x02").unwrap();
         damaged[start + 16] ^= 1;
         let bad = root.join("bad.zip");
+        fs::write(&bad, &damaged).unwrap();
+        assert!(verify(&scope, &bad).is_err());
+        // Both headers agree on the wrong CRC. Reading the contents must
+        // still fail independently of validate_header_consistency().
+        damaged[14] ^= 1;
         fs::write(&bad, damaged).unwrap();
         assert!(verify(&scope, &bad).is_err());
         fs::write(&bad, [0; 40]).unwrap();

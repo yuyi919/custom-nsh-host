@@ -219,3 +219,75 @@ test("AudioDeck controls a real file and starts HTTP playback before EOF", async
   await app.press("id:tab-audio");
   await app.waitFor("待播放");
 }, 45000);
+
+test("FileTools inspects folders, repository, file previews and space on demand", async () => {
+  const app = await desktop();
+  await app.press("id:tab-tools");
+  if (!native.includes("FileTools")) {
+    await app.waitFor("当前宿主没有 FileTools");
+    await app.press("id:tab-files");
+    await app.waitFor("Fff.search");
+    return;
+  }
+  await app.waitFor("从一个目录开始");
+  await app.press("id:tools-places");
+  await app.waitFor("可访问的位置");
+  await app.press("id:tools-git");
+  await app.waitUntil(() => app.texts().some((s) => /^(Git [0-9]|未找到系统 Git|当前目录不在 Git 仓库中)/.test(s)), { timeout: 28000 });
+  await app.press("id:tools-examples");
+  await app.waitFor("sample2.json");
+  expect(app.texts().indexOf("sample2.json") < app.texts().indexOf("sample10.csv")).toBe(true);
+  await app.press("id:tools-disk");
+  await app.waitFor("扫描完成");
+  await app.waitFor("最大的文件");
+  await app.press("id:tools-open");
+  await app.waitFor("id:tools-row-0");
+  await app.press("id:tools-row-0");
+  await app.press("id:tools-preview");
+  await app.waitFor("JSON");
+  await app.waitUntil(() => app.texts().some((s) => s.includes('"NSH Playground"')));
+  await app.press("id:tools-row-1");
+  await app.press("id:tools-preview");
+  await app.waitFor("CSV");
+  await app.waitUntil(() => app.texts().some((s) => s.includes("本地, 示例")));
+  await app.press("id:tools-row-2");
+  await app.press("id:tools-preview");
+  await app.waitFor("Png");
+  await app.waitUntil(() => app.texts().some((s) => s.includes("首帧")));
+  await app.clear("id:tools-path");
+  await app.type("id:tools-path", "not-absolute");
+  await app.press("id:tools-open");
+  await app.waitUntil(() => app.texts().some((s) => s.includes("expected an absolute path")));
+}, 60000);
+
+test("FileTools copies and verifies only new files in the test app data directory", async () => {
+  if (!native.includes("FileTools")) return;
+  // NSH test_host::fresh_data_dir isolates the app's exports per opened window.
+  const app = await desktop();
+  await app.press("id:tab-tools");
+  await app.press("id:tools-examples");
+  await app.waitFor("id:tools-row-0");
+  await app.press("id:tools-row-0");
+  await app.press("id:tools-sha");
+  await app.waitFor("id:tools-use-sha");
+  await app.press("id:tools-use-sha");
+  await app.press("id:tools-compare");
+  await app.waitFor("SHA-256 一致");
+  await app.press("id:tools-manage");
+  await app.type("id:tools-name", "example.json");
+  await app.press("id:tools-copy");
+  await app.waitFor("副本已创建");
+  await app.press("id:tools-copy");
+  await app.waitUntil(() => app.texts().some((s) => s.includes("already exists")));
+  await app.clear("id:tools-name");
+  await app.type("id:tools-name", "bundle");
+  await app.press("id:tools-zip");
+  await app.waitFor("ZIP 已创建");
+  await app.press("id:tools-verify");
+  await app.waitFor("ZIP 校验通过 · 1 个文件");
+  await app.press("id:tools-folder");
+  await app.waitFor("目录已创建");
+  await app.press("id:tools-exports");
+  await app.waitFor("bundle.zip");
+  await app.waitFor("example.json");
+}, 45000);

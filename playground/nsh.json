@@ -8,9 +8,10 @@
   "capabilities": {
     "clipboard": true,
     "audio": true,
-    "fs": { "read": ["/"] },
+    "homeDir": true,
+    "fs": { "read": ["/"], "write": ["${dataDir}/exports"] },
     "network": { "http": [{ "host": "*", "methods": ["GET"], "schemes": ["http", "https"] }] },
-    "process": { "execute": ["/bin/sh", "cmd.exe"] },
+    "process": { "execute": ["/bin/sh", "cmd.exe", "git"] },
     "windows": { "kinds": ["normal"] }
   },
   "window": { "title": "NSH Playground" }
