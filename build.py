@@ -65,6 +65,7 @@ def main():
             sets = json.loads(description)["sets"]
             exports = {s["specifier"]: {e["name"] for e in s["exports"]} for s in sets}
             required = {"Fff", "QuickSearch"} if system == "windows" else {"Fff"}
+            required.add("WasmInstance")
             if not required <= exports["baldron-nsh-native"] or "Icon" not in exports["nsh-icon"]:
                 raise ValueError("Incomplete Native registry")
             path = target / "native-modules.json"

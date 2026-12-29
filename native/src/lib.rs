@@ -5,9 +5,11 @@ use fff_search::{
 use nsh_core::prelude::*;
 use std::{sync::Mutex, time::Duration};
 
+mod wasm;
+
 #[native_module("baldron-nsh-native")]
 fn native(registry: &mut Registry) {
-    registry.module::<Fff>();
+    registry.module::<Fff>().class::<wasm::WasmInstance>();
     #[cfg(all(windows, feature = "quick-search"))]
     registry.module::<quick::QuickSearch>();
 }

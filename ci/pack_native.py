@@ -109,7 +109,8 @@ def pack_sdk(directory, tag, platforms, source=SDK):
             "repository": "github:yuyi919/custom-nsh-host",
             "type": "module",
             "bin": {"nsh-host": "./bin/nsh-host.mjs"},
-            "exports": {"./runtime": "./lib/runtime.mjs", "./package.json": "./package.json"},
+            "exports": {"./runtime": "./lib/runtime.mjs", "./package.json": "./package.json",
+                        "./wasm": {"types": "./lib/wasm.d.mts", "default": "./lib/wasm.mjs"}},
             "files": ["bin", "lib"],
             "nshPlatforms": platforms,
         }

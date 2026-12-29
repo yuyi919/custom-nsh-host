@@ -10,6 +10,7 @@ publish = false
 nsh-core = { path = "../nsh/crates/nsh-core", features = ["declarations"] }
 fff-search = { version = "=0.12.1", default-features = false, features = ["ripgrep"] }
 tokio = { version = "1", features = ["rt"] }
+wasmi = { version = "=2.0.6", default-features = false, features = ["stable", "std", "validate", "auto-dispatch"] }
 
 [features]
 default = ["quick-search"]
