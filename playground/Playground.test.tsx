@@ -234,6 +234,11 @@ test("FileTools inspects folders, repository, file previews and space on demand"
   await app.waitFor("可访问的位置");
   await app.press("id:tools-git");
   await app.waitUntil(() => app.texts().some((s) => /^(Git [0-9]|未找到系统 Git|当前目录不在 Git 仓库中)/.test(s)), { timeout: 28000 });
+  if (host.requireGit) {
+    await app.waitUntil(() => app.texts().some((s) => s.startsWith("已暂存")));
+    const normalized = (path: string) => path.replace(/\\/g, "/").toLowerCase();
+    expect(app.texts().some((s) => normalized(s) + "/native" === normalized(host.workspace))).toBe(true);
+  }
   await app.press("id:tools-examples");
   await app.waitFor("sample2.json");
   expect(app.texts().indexOf("sample2.json") < app.texts().indexOf("sample10.csv")).toBe(true);
@@ -253,7 +258,7 @@ test("FileTools inspects folders, repository, file previews and space on demand"
   await app.press("id:tools-row-2");
   await app.press("id:tools-preview");
   await app.waitFor("Png");
-  await app.waitUntil(() => app.texts().some((s) => s.includes("首帧")));
+  await app.waitUntil(() => app.texts().some((s) => s.includes("首帧已加载")));
   await app.clear("id:tools-path");
   await app.type("id:tools-path", "not-absolute");
   await app.press("id:tools-open");
@@ -273,6 +278,13 @@ test("FileTools copies and verifies only new files in the test app data director
   await app.press("id:tools-use-sha");
   await app.press("id:tools-compare");
   await app.waitFor("SHA-256 一致");
+  await app.press("id:tools-expected-clear");
+  expect(app.texts().includes("SHA-256 一致")).toBe(false);
+  await app.type("id:tools-expected", "0".repeat(64));
+  await app.press("id:tools-compare");
+  await app.waitFor("SHA-256 不一致");
+  await app.press("id:tools-use-sha");
+  expect(app.texts().includes("SHA-256 不一致")).toBe(false);
   await app.press("id:tools-manage");
   await app.type("id:tools-name", "example.json");
   await app.press("id:tools-copy");
@@ -340,10 +352,17 @@ test("AudioStudio loops, preloads, crossfades and changes mixer parameters", asy
   await app.waitFor("已暂停");
   await app.press("id:audio-transition");
   await app.waitFor("正在交叉渐隐");
+  await app.press("id:audio-player");
+  await app.press("id:audio-path-clear");
+  await app.type("id:audio-path", "draft-local.wav");
+  await app.press("id:audio-playback");
   await app.press("id:audio-mini-toggle");
   // NSH test advances its own timers faster than the hardware output clock.
   await app.waitFor("probe-550.wav", { timeout: 20000 });
   await app.waitFor("尚未预载");
+  await app.press("id:audio-player");
+  expect(app.value("id:audio-path")).toBe("draft-local.wav");
+  await app.press("id:audio-playback");
   await app.press("id:audio-mini-stop");
   await app.waitFor("待播放");
   await app.press("id:audio-studio");

@@ -126,7 +126,18 @@ export function Workbench() {
   }
   function hash() {
     panel.set("hash");
+    digest.set("");
+    expected.set("");
     run(() => api.sha256(source()), digest.set);
+  }
+  function setExpected(value: string) {
+    if (value === expected()) return;
+    expected.set(value);
+    // An outstanding comparison was made against the previous string.
+    ++revision;
+    busy.set(false);
+    message.set("");
+    error.set("");
   }
   function compare() {
     run(() => api.verifySha256(source(), expected().trim()), (matched) => {
@@ -239,10 +250,10 @@ export function Workbench() {
                   <Text style={{ ...mono, fontSize: 12 }}>{digest()}</Text>
                   <View style={actions}>
                     <CopyButton title="复制摘要" text="复制摘要" value={digest()} />
-                    <Button id="tools-use-sha" text="填入当前值" onPress={() => expected.set(digest())} />
+                    <Button id="tools-use-sha" text="填入当前值" onPress={() => setExpected(digest())} />
                   </View>
                   <View style={{ ...row, gap: 10 }}>
-                    <Field id="tools-expected" value={expected()} placeholder="预期的 SHA-256" onChange={expected.set} onSubmit={compare} clearable />
+                    <Field id="tools-expected" value={expected()} placeholder="预期的 SHA-256" onChange={setExpected} onSubmit={compare} clearable />
                     <Button text="比对" id="tools-compare" primary disabled={busy() || !expected()} onPress={compare} />
                   </View>
                 </If>

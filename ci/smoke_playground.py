@@ -36,14 +36,15 @@ def smoke(root):
     platform = "windows" if WINDOWS else "linux"
     with tarfile.open(f"dist/dschat-native-{platform}-x64.tar.gz") as archive:
         archive.extractall(root / "host", filter="data")
-    env = dict(os.environ, NSH_HOST_DIR=str(root / "host"), GSK_RENDERER="cairo")
+    env = dict(os.environ, NSH_HOST_DIR=str(root / "host"), GSK_RENDERER="cairo",
+               PLAYGROUND_REQUIRE_GIT="1")
     env["PATH"] = str(install_cli(root)) + os.pathsep + env["PATH"]
     for command in ("check", "build"):
         subprocess.run(["node", "playground", command], env=env, check=True, timeout=300)
     with output(env) as settings:
         if not WINDOWS:
             subprocess.run(["cargo", "test", "--locked", "--release", "--manifest-path", "native/Cargo.toml",
-                            "--lib", "--", "--include-ignored"], env=settings, check=True, timeout=3600)
+                            "--lib", "--", "--include-ignored", "--show-output"], env=settings, check=True, timeout=3600)
         prefix = [] if WINDOWS else ["xvfb-run", "-a", "dbus-run-session", "--"]
         with verify_signal(settings):
             subprocess.run(prefix + ["node", "playground", "test"], env=settings, check=True, timeout=300)

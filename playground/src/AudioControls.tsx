@@ -5,11 +5,11 @@ import { host } from "../generated/host";
 import { Badge, Button, card, color, Field, Glyph, hint, label, mono, row, stacked } from "./ui";
 
 export function Range(props: {
-  id: string; title: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void;
+  id: string; title: string; disabled?: boolean; value: number; min: number; max: number; step: number; onChange: (v: number) => void;
 }) {
   return (
     <View style={{ flex: 1, minWidth: 0 }}>
-      <Slider testID={props.id} accessibilityLabel={props.title} value={props.value}
+      <Slider testID={props.id} accessibilityLabel={props.title} disabled={!!props.disabled} value={props.value}
         min={props.min} max={props.max} step={props.step}
         trackStyle={{ height: 26, justifyContent: "center", cursor: "pointer", paddingHorizontal: 8 }}
         indicatorStyle={{ height: 5, borderRadius: 3, backgroundColor: "#E7E8F2" }}
@@ -125,7 +125,7 @@ export function Playback(props: Controller & {
         </View>
         <View style={{ ...row, gap: 10 }}>
           <Text style={hint}>重叠时长</Text>
-          <Range id="audio-fade" title="交叉渐隐时长" min={0} max={30} value={state().crossfade} step={0.1}
+          <Range id="audio-fade" title="交叉渐隐时长" disabled={state().transitioning} min={0} max={30} value={state().crossfade} step={0.1}
             onChange={(v) => { if (!state().transitioning) run(() => api.setCrossfade(v)); }} />
           <Text style={{ ...mono, width: 53 }}>{state().crossfade.toFixed(1) + " s"}</Text>
           <Button id="audio-clear-queue" text="移除" disabled={state().queueState === "empty" || state().transitioning} onPress={props.clearQueue} />

@@ -55,6 +55,7 @@ export function Audio() {
   const advanced = !!state().mix && typeof deck.setMix === "function" && typeof deck.queueFile === "function";
   const controls = deck as Deck & Controls;
   const details = () => state() as Status & Advanced;
+  let loadedFile = "";
   const staged = signal("");
   const nextPath = signal("");
   const remote = signal(false);
@@ -77,9 +78,9 @@ export function Audio() {
   function refresh() {
     const value = deck.status();
     if (staged() && value.trackId !== state().trackId && value.state !== "stopped") {
-      file.set(staged());
-      remote.set(false);
-      sequential.set(false);
+      // Changing the playing title must not discard the user's next draft.
+      if (!remote() && !sequential() && file() === loadedFile) file.set(staged());
+      loadedFile = staged();
       title.set(staged().split(/[\\/]/).pop() || "本地音频");
       staged.set("");
     }
@@ -119,6 +120,7 @@ export function Audio() {
         else deck.playFile(src);
         title.set(src.split(/[\\/]/).pop() || "本地音频");
       }
+      loadedFile = remote() ? "" : file();
       staged.set("");
       peaks.set(Array(48).fill(0));
     });
@@ -238,7 +240,7 @@ export function Audio() {
               <View style={{ ...row, gap: 12 }}>
                 <Text style={mono}>{clock(state().position)}</Text>
                 <If when={state().seekable}>
-                  <Range id="audio-seek" title="播放位置" min={0} max={Math.max(0.001, state().duration)}
+                  <Range id="audio-seek" title="播放位置" disabled={!!state().transitioning} min={0} max={Math.max(0.001, state().duration)}
                     step={0.01} value={currentTime()} onChange={seek} />
                 </If>
                 <If when={!state().seekable}>

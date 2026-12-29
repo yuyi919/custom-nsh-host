@@ -47,7 +47,12 @@ impl Frames {
             return true;
         }
         let target = self.target.load(Ordering::Relaxed);
-        let available = target.saturating_sub(self.data.len());
+        let queued = self.data.len();
+        // After EOF or starvation, a new batch must prefill from scratch.
+        if queued == 0 {
+            self.ready.store(false, Ordering::Release);
+        }
+        let available = target.saturating_sub(queued);
         let mut idle = available == 0;
         for _ in 0..available.min(256) {
             let Some(frame) = mixer.pull() else {
@@ -83,6 +88,17 @@ impl Frames {
             }
         }
     }
+    // A device can request several blocks back-to-back at startup or after
+    // an underrun. Size the queue before spawning the producer and adapt
+    // again when a callback reports a different block size.
+    fn size_for(&self, block: usize, rate: usize) {
+        let target = block
+            .saturating_mul(3)
+            .saturating_add(rate / 100)
+            .clamp(rate / 50, self.data.capacity());
+        self.target.store(target, Ordering::Relaxed);
+    }
+
     fn consume<T: SizedSample + FromSample<f32>>(
         &self,
         data: &mut [T],
@@ -90,14 +106,21 @@ impl Frames {
         rate: usize,
     ) {
         let block = data.len() / channels;
-        let target = (block * 2 + rate / 100).clamp(rate / 50, self.data.capacity());
-        self.target.store(target, Ordering::Relaxed);
+        self.size_for(block, rate);
+        // Never splice fresh PCM into the silent tail of a short callback.
+        let available = block.min(self.data.len());
         if !self.ready.load(Ordering::Acquire) || self.paused.load(Ordering::Acquire) {
             data.fill(T::from_sample(0.));
             return;
         }
-        for frame in data.chunks_exact_mut(channels) {
-            let [left, right] = self.data.pop().unwrap_or([0.; 2]);
+        for index in 0..available {
+            let start = index * channels;
+            let Some([left, right]) = self.data.pop() else {
+                // A seek or replacement flushed the buffered track.
+                data[start..].fill(T::from_sample(0.));
+                return;
+            };
+            let frame = &mut data[start..start + channels];
             if channels == 1 {
                 frame[0] = sample((left + right) * 0.5);
             } else {
@@ -106,6 +129,7 @@ impl Frames {
                 frame[2..].fill(T::from_sample(0.));
             }
         }
+        data[available * channels..].fill(T::from_sample(0.));
     }
 }
 pub(super) struct Output {
@@ -194,6 +218,11 @@ fn stream<T: SizedSample + FromSample<f32>>(
             None,
         )
         .map_err(|e| format!("Audio: cannot open output ({:?})", e.kind()))?;
+    if let Ok(period) = stream.buffer_size()
+        && period > 0
+    {
+        frames.size_for(period as usize, rate);
+    }
     stream.play().map_err(|_| "Audio: cannot start output")?;
     let output = frames.clone();
     let renderer = thread::Builder::new()
@@ -219,6 +248,8 @@ pub(super) fn open(mix: Shared) -> Result<Output, String> {
         .default_output_config()
         .map_err(|_| "Audio: output configuration unavailable")?;
     let format = config.sample_format();
+    #[cfg(target_os = "linux")]
+    let supported = *config.buffer_size();
     let config: StreamConfig = config.into();
     if !(8000..=384000).contains(&config.sample_rate) || config.channels == 0 {
         return Err("Audio: invalid output configuration".into());
@@ -227,12 +258,28 @@ pub(super) fn open(mix: Shared) -> Result<Output, String> {
         .map_err(|_| "Audio: mixer unavailable")?
         .configure(config.sample_rate);
     macro_rules! dispatch{
-        ($($name:ident:$ty:ty),*)=>{match format {
-            $(SampleFormat::$name=>stream::<$ty>(&device,config,mix),)*
+        ($config:expr; $($name:ident:$ty:ty),*)=>{match format {
+            $(SampleFormat::$name=>stream::<$ty>(&device,$config,mix.clone()),)*
             _=>Err("Audio: unsupported output format".into())
         }}
     }
-    dispatch!(F32:f32,F64:f64,I8:i8,I16:i16,I24:cpal::I24,I32:i32,I64:i64,U8:u8,U16:u16,U24:cpal::U24,U32:u32,U64:u64)
+    let start = |candidate| dispatch!(candidate; F32:f32,F64:f64,I8:i8,I16:i16,I24:cpal::I24,I32:i32,I64:i64,U8:u8,U16:u16,U24:cpal::U24,U32:u32,U64:u64);
+    // Some ALSA/PulseAudio defaults give us only about 10 ms between
+    // callbacks. Request a music-playback period instead of that low latency
+    // on Linux. A driver can negotiate a shorter period or reject it entirely.
+    #[cfg(target_os = "linux")]
+    if let cpal::SupportedBufferSize::Range { min, max } = supported {
+        let period = config.sample_rate * 80 / 1000;
+        if (min..=max).contains(&period)
+            && let Ok(output) = start(StreamConfig {
+                buffer_size: cpal::BufferSize::Fixed(period),
+                ..config
+            })
+        {
+            return Ok(output);
+        }
+    }
+    start(config)
 }
 
 #[test]
@@ -316,5 +363,52 @@ fn failed_stream_discards_output_even_when_paused_or_full() {
         frames.fill(&mut mix);
         assert!(frames.data.is_empty());
         assert!(!frames.ready.load(Ordering::Acquire));
+    }
+}
+
+#[test]
+fn startup_fills_before_a_burst_of_large_callbacks() {
+    let frames = Frames::new(48_000);
+    let mut mix = Mixer::new(48_000);
+    mix.volume(1.).unwrap();
+    mix.replace(Some(super::Asset::clip(vec![[0.25, -0.25]; 16_000])));
+    frames.size_for(2560, 48_000);
+    for _ in 0..20 {
+        frames.fill(&mut mix);
+    }
+    assert!(!frames.ready.load(Ordering::Acquire));
+    while !frames.fill(&mut mix) {}
+    assert!(frames.ready.load(Ordering::Acquire));
+    let mut data = [0f32; 5120];
+    for _ in 0..3 {
+        frames.consume(&mut data, 2, 48_000);
+        assert!(data.chunks_exact(2).all(|v| v == [0.25, -0.25]));
+    }
+    assert_eq!(frames.data.len(), 480);
+}
+
+#[test]
+fn replay_after_an_exact_or_short_tail_rearms_the_queue() {
+    for length in [2560, 1829] {
+        let frames = Frames::new(48_000);
+        frames.size_for(2560, 48_000);
+        let mut mix = Mixer::new(48_000);
+        mix.volume(1.).unwrap();
+        mix.replace(Some(super::Asset::clip(vec![[0.25; 2]; length])));
+        let mut data = [1f32; 5120];
+        for pass in 0..2 {
+            if pass > 0 {
+                mix.resume().unwrap();
+                assert!(!frames.fill(&mut mix));
+                frames.consume(&mut data, 2, 48_000);
+                assert_eq!(data, [0.; 5120]);
+                assert_eq!(frames.data.len(), 256);
+            }
+            while !frames.fill(&mut mix) {}
+            frames.consume(&mut data, 2, 48_000);
+            assert!(data[..2 * length].iter().all(|v| *v == 0.25));
+            assert!(data[2 * length..].iter().all(|v| *v == 0.0));
+            assert!(frames.data.is_empty());
+        }
     }
 }

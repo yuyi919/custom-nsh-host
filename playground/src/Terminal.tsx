@@ -90,8 +90,17 @@ export function Terminal() {
       const data = pty.read();
       if (data.byteLength) term?.writeRaw(data);
       if (!pty.isAlive() && (pty.isDrained?.() ?? !data.byteLength)) {
+        // isDrained also has a timeout for shells with surviving writers.
+        // Empty the bounded 32-block backlog (8 blocks per read) before
+        // disposal, without letting a noisy descendant hold the tab open.
+        let extra = data;
+        for (let i = 0; i < 4 && extra.byteLength; i++) {
+          extra = pty.read();
+          if (extra.byteLength) term?.writeRaw(extra);
+        }
+        const truncated = !!extra.byteLength && !!pty.read().byteLength;
         stop();
-        term?.write("\r\n[进程已退出]\r\n");
+        term?.write(truncated ? "\r\n[进程已退出，后续输出已截断]\r\n" : "\r\n[进程已退出]\r\n");
       }
     } catch (e) {
       stop();

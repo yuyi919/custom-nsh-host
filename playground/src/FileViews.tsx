@@ -1,4 +1,4 @@
-import { Image, Text, View } from "nsh";
+import { Image, signal, Text, View } from "nsh";
 import { File, FileArchive, FileAudio, FileCode, FileImage, FileSpreadsheet, FileText, FileVideo, Folder, GitBranch, Link } from "nsh-icon-lucide";
 import { bytes, type GitReport, type DiskReport, type FilePreview } from "./tools";
 import { Badge, card, center, color, CopyButton, Glyph, hint, label, mono, row, stacked } from "./ui";
@@ -97,17 +97,20 @@ export function Storage(props: { report: DiskReport }) {
 
 export function Preview(props: { result: FilePreview }) {
   const p = () => props.result;
+  const state = signal("缩略图载入中");
   return (
     <View style={{ gap: 12 }}>
       <View style={{ ...row, gap: 10 }}>
         <Badge text={p().format} good />
-        <Text style={hint}>{p().thumbnail ? p().width + " × " + p().height + "  ·  首帧" :
+        <Text style={hint}>{p().thumbnail ? p().width + " × " + p().height + "  ·  " + state() :
           p().kind === "archive" ? "仅显示归档目录" : p().kind === "model" ? "已读片段的顶点和面数" : "只读预览"}</Text>
         <If when={p().truncated}><Badge text="已截断" /></If>
       </View>
       <If when={!!p().thumbnail}>
         <View style={{ ...center, backgroundColor: color.page, borderRadius: 10, padding: 8 }}>
-          <Image src={p().thumbnail} style={{ width: "100%", height: 212, objectFit: "contain" }} />
+          <Image src={p().thumbnail} style={{ width: "100%", height: 212, objectFit: "contain" }}
+            onLoad={({ size }) => state.set(size.width > 0 && size.height > 0 ? "首帧已加载" : "缩略图尺寸无效")}
+            onError={() => state.set("缩略图加载失败")} />
         </View>
       </If>
       <If when={!p().thumbnail}>

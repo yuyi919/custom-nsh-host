@@ -8,6 +8,15 @@ import tempfile
 import time
 
 
+def _stop(child):
+    child.terminate()
+    try:
+        child.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.wait()
+
+
 @contextmanager
 def output(env):
     if os.name == "nt":
@@ -26,7 +35,7 @@ def output(env):
         server = subprocess.Popen([
             "pulseaudio", "-n", "--exit-idle-time=-1", "--disable-shm=yes",
             "-L", "module-native-protocol-unix socket=" + str(socket),
-            "-L", "module-null-sink sink_name=nsh rate=48000 channels=2 format=float32le",
+            "-L", "module-null-sink sink_name=nsh rate=48000 channels=2 format=float32le norewinds=1",
         ], env=settings)
         try:
             for _ in range(100):
@@ -40,8 +49,7 @@ def output(env):
                 raise RuntimeError("Virtual audio server did not start")
             yield settings
         finally:
-            server.terminate()
-            server.wait(timeout=10)
+            _stop(server)
 
 
 @contextmanager
@@ -51,13 +59,12 @@ def verify_signal(env):
         return
     with tempfile.TemporaryFile() as capture:
         monitor = subprocess.Popen(["parec", "--device=nsh.monitor", "--format=float32le",
-                                    "--rate=48000", "--channels=2", "--latency-msec=10", "--raw"],
+                                    "--rate=48000", "--channels=2", "--latency-msec=100", "--raw"],
                                    env=env, stdout=capture)
         try:
             yield
         finally:
-            monitor.terminate()
-            monitor.wait(timeout=10)
+            _stop(monitor)
         capture.seek(0)
         peak = 0
         count = 0

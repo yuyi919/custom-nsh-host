@@ -499,3 +499,136 @@ fn deck_advanced_declarations() {
         assert!(json.contains(s), "Missing SDK entry {s}");
     }
 }
+
+/// Render on a real CPAL clock and inspect the isolated PulseAudio sink rather
+/// than relying on status flags. The two channels are in quadrature so that a
+/// normal zero crossing cannot be mistaken for an inserted silent frame.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires the dedicated 48 kHz nsh virtual sink and parec"]
+fn monitor_loop_and_crossfade() {
+    use std::process::{Command, Stdio};
+    let _device = OUTPUT.lock().unwrap();
+    assert!(
+        std::env::var("PULSE_SERVER").is_ok_and(|p| p.starts_with("unix:")),
+        "Use the private server in ci/virtual_audio.py"
+    );
+    let sink = Command::new("pactl")
+        .arg("get-default-sink")
+        .output()
+        .unwrap();
+    assert!(sink.status.success() && String::from_utf8_lossy(&sink.stdout).trim() == "nsh");
+    struct Monitor(std::process::Child);
+    impl Drop for Monitor {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let path = tempfile::NamedTempFile::new().unwrap();
+    let mut monitor = Monitor(
+        Command::new("parec")
+            .args([
+                "--device=nsh.monitor",
+                "--format=float32le",
+                "--rate=48000",
+                "--channels=2",
+                "--latency-msec=100",
+                "--raw",
+            ])
+            .stdout(Stdio::from(path.reopen().unwrap()))
+            .spawn()
+            .unwrap(),
+    );
+    const RATE: usize = 48000;
+    let recorded = || path.as_file().metadata().unwrap().len() as usize / 8;
+    wait(|| {
+        assert!(monitor.0.try_wait().unwrap().is_none());
+        recorded() >= RATE / 10
+    });
+    let lead = recorded();
+    let probe = |level: f32| {
+        Asset::clip(
+            (0..RATE)
+                .map(|n| {
+                    let phase = (n % 120) as f32 * std::f32::consts::TAU / 120.;
+                    [level * phase.sin(), level * phase.cos()]
+                })
+                .collect(),
+        )
+    };
+    let mut engine = Mixer::new(RATE as u32);
+    engine.volume(0.5).unwrap();
+    engine.replace(Some(probe(0.08)));
+    engine.loop_range(0., 0.1).unwrap();
+    engine.set_crossfade(0.1).unwrap();
+    engine.queue(probe(0.12)).unwrap();
+    let mix = Arc::new(Mutex::new(Mixer::new(0)));
+    let output = device::open(mix.clone()).unwrap();
+    assert_eq!(mix.lock().unwrap().rate, RATE as u32);
+    *mix.lock().unwrap() = engine;
+    wait(|| mix.lock().unwrap().status().loop_count >= 5);
+    let loops = {
+        let mut mix = mix.lock().unwrap();
+        let loops = mix.status().loop_count;
+        mix.clear_loop();
+        loops as usize
+    };
+    wait(|| mix.lock().unwrap().status().state == "ended" && output.pending() == 0);
+    let fade = RATE / 10;
+    let expected = loops * fade + 2 * RATE - fade;
+    let signal = |v: &Frame| v[0].hypot(v[1]) > 0.005;
+    let mut frames = Vec::new();
+    let mut reader = path.reopen().unwrap();
+    let mut bytes = Vec::new();
+    let mut last = 0;
+    // The CPAL callback clock runs ahead of the monitor. Wait for actual
+    // lead-in, signal and trailing silence instead of assuming fixed delays.
+    wait(|| {
+        use std::io::Read;
+        assert!(monitor.0.try_wait().unwrap().is_none());
+        reader.read_to_end(&mut bytes).unwrap();
+        for s in bytes[frames.len() * 8..].chunks_exact(8) {
+            let frame = [
+                f32::from_le_bytes(s[..4].try_into().unwrap()),
+                f32::from_le_bytes(s[4..].try_into().unwrap()),
+            ];
+            frames.push(frame);
+            if signal(&frame) {
+                last = frames.len();
+            }
+        }
+        last > 0 && frames.len() >= lead + expected && frames.len() - last >= RATE / 5
+    });
+    drop(output);
+    drop(monitor);
+    let start = frames.iter().position(signal).expect("no captured probe");
+    let end = frames.iter().rposition(signal).unwrap();
+    let active = &frames[start..=end];
+    let gaps = active.iter().filter(|f| !signal(f)).count();
+    println!(
+        "Captured {} of {expected} frames, {loops} wraps, {gaps} silent frames",
+        active.len()
+    );
+    assert_eq!(gaps, 0, "silent gap inside a continuous probe");
+    assert_eq!(active.len(), expected, "dropped or duplicated audio");
+    // All section lengths are integral multiples of 120 samples. Check
+    // both phase and amplitude, including every sample in the overlap.
+    let change = expected - RATE;
+    for (i, [left, right]) in active.iter().copied().enumerate() {
+        let phase = (i % 120) as f32 * std::f32::consts::TAU / 120.;
+        let level = if i < change {
+            0.04
+        } else if i >= change + fade {
+            0.06
+        } else {
+            let t = (i - change) as f32 / (fade - 1) as f32 * std::f32::consts::FRAC_PI_2;
+            0.04 * t.cos() + 0.06 * t.sin()
+        };
+        assert!(
+            (left - level * phase.sin()).abs() < 0.00005
+                && (right - level * phase.cos()).abs() < 0.00005,
+            "unexpected frame {i}: {left}, {right}"
+        );
+    }
+}

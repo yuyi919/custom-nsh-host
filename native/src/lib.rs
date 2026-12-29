@@ -12,7 +12,9 @@ mod wasm;
 
 #[native_module("baldron-nsh-native")]
 fn native(registry: &mut Registry) {
-    registry.class::<audio::AudioDeck>().module::<files::FileTools>();
+    registry
+        .class::<audio::AudioDeck>()
+        .module::<files::FileTools>();
     registry.module::<Fff>().class::<wasm::WasmInstance>();
     registry
         .register::<nsh_ghostty::GhosttyProvider>()
