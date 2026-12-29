@@ -76,6 +76,14 @@ impl Input {
     }
 
     fn open(&self, cancelled: Arc<AtomicBool>) -> Result<(Box<dyn MediaSource>, String), String> {
+        self.open_with_tls(cancelled, ureq::tls::TlsConfig::default())
+    }
+
+    fn open_with_tls(
+        &self,
+        cancelled: Arc<AtomicBool>,
+        tls: ureq::tls::TlsConfig,
+    ) -> Result<(Box<dyn MediaSource>, String), String> {
         match self {
             Self::File(path) => {
                 let file = File::open(path).map_err(|_| "Audio: cannot open local file")?;
@@ -91,6 +99,7 @@ impl Input {
                 // A redirect must never silently widen the app's network grant.
                 let timeout = Some(Duration::from_secs(5));
                 let agent: ureq::Agent = ureq::Agent::config_builder()
+                    .tls_config(tls)
                     .max_redirects(0)
                     .http_status_as_error(false)
                     .timeout_resolve(timeout)
@@ -262,4 +271,51 @@ impl Asset {
         asset.result.set(Ok(pcm)).unwrap();
         Arc::new(asset)
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+#[ignore = "requires Python and openssl for the temporary local CA"]
+fn https_validates_the_chain_before_streaming() {
+    use std::{
+        fs,
+        io::{BufRead, BufReader},
+        process::{Command, Stdio},
+    };
+    use ureq::tls::{Certificate, RootCerts, TlsConfig};
+    let input = super::tests::sample("tls");
+    let mut server = Command::new("python3")
+        .args(["tests/audio_https.py"])
+        .arg(&input.0)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut ready = String::new();
+    BufReader::new(server.stdout.take().unwrap())
+        .read_line(&mut ready)
+        .unwrap();
+    let (port, file) = ready
+        .trim()
+        .split_once(' ')
+        .expect("TLS fixture did not start");
+    let url = format!(
+        "https://127.0.0.1:{}/probe.wav",
+        port.parse::<u16>().unwrap()
+    );
+    let root = Certificate::from_pem(&fs::read(file).unwrap()).unwrap();
+    let config = TlsConfig::builder()
+        .root_certs(RootCerts::new_with_certs(&[root]))
+        .build();
+    let request = Input::network(&System::default(), &url).unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    assert!(request.open(cancel.clone()).is_err());
+    let (source, ext) = request.open_with_tls(cancel.clone(), config).unwrap();
+    let mut count = 0;
+    decode::decode(source, &ext, 8000, &cancel, |_| {
+        count += 1;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(count, 16000);
+    assert!(server.wait().unwrap().success());
 }

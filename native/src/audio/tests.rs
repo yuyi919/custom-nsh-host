@@ -217,13 +217,13 @@ fn http_errors_do_not_redirect_or_leak_urls() {
     }
 }
 
-struct Temp(PathBuf);
+pub(super) struct Temp(pub(super) PathBuf);
 impl Drop for Temp {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
     }
 }
-fn sample(name: &str) -> Temp {
+pub(super) fn sample(name: &str) -> Temp {
     let path = std::env::temp_dir().join(format!("nsh-audio-{name}-{}.wav", std::process::id()));
     fs::write(&path, wav(2)).unwrap();
     Temp(path)
