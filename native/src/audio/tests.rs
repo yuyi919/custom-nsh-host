@@ -120,8 +120,17 @@ fn server(
     status: &'static str,
     bytes: Vec<u8>,
 ) -> (Input, mpsc::Sender<()>, thread::JoinHandle<()>) {
+    media_server(status, "audio/wav", bytes, 0)
+}
+
+fn media_server(
+    status: &'static str,
+    mime: &'static str,
+    bytes: Vec<u8>,
+    hold_back: usize,
+) -> (Input, mpsc::Sender<()>, thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/audio.wav", listener.local_addr().unwrap());
+    let url = format!("http://{}/live", listener.local_addr().unwrap());
     let (release, rx) = mpsc::channel();
     let task = thread::spawn(move || {
         let (mut client, _) = listener.accept().unwrap();
@@ -132,7 +141,7 @@ fn server(
             .set_write_timeout(Some(Duration::from_secs(4)))
             .unwrap();
         let mut headers = BufReader::new(&client).lines();
-        assert_eq!(headers.next().unwrap().unwrap(), "GET /audio.wav HTTP/1.1");
+        assert_eq!(headers.next().unwrap().unwrap(), "GET /live HTTP/1.1");
         for header in headers {
             if header.unwrap().is_empty() {
                 break;
@@ -140,24 +149,26 @@ fn server(
         }
         let _ = write!(
             client,
-            "HTTP/1.1 {status}\r\nTransfer-Encoding: chunked\r\nContent-Type: audio/wav\r\nConnection: close\r\n\r\n"
+            "HTTP/1.1 {status}\r\nTransfer-Encoding: chunked\r\nContent-Type: {mime}\r\nConnection: close\r\n\r\n"
         );
-        if !bytes.is_empty() {
-            for chunk in bytes.chunks(8192) {
-                if write!(client, "{:x}\r\n", chunk.len())
-                    .and_then(|_| client.write_all(chunk))
-                    .and_then(|_| client.write_all(b"\r\n"))
-                    .is_err()
-                {
-                    return;
-                }
+        let mut send = |part: &[u8]| -> std::io::Result<()> {
+            for chunk in part.chunks(8192) {
+                write!(client, "{:x}\r\n", chunk.len())?;
+                client.write_all(chunk)?;
+                client.write_all(b"\r\n")?;
                 thread::sleep(Duration::from_millis(2));
             }
+            Ok(())
+        };
+        let (begin, end) = bytes.split_at(bytes.len() - hold_back);
+        if send(begin).is_err() {
+            return;
         }
         if matches!(
             rx.recv_timeout(Duration::from_secs(15)),
             Err(mpsc::RecvTimeoutError::Disconnected)
         ) {
+            let _ = send(end);
             let _ = client.write_all(b"0\r\n\r\n");
         }
     });
@@ -411,6 +422,37 @@ fn common_file_formats_decode_at_device_rate() {
         if ext == "mp3" || ext == "flac" {
             assert_eq!(frames, 96_000, "{ext} gapless trim")
         }
+        // A live URL need not have an extension or a content length. Keep
+        // the final quarter of the compressed bytes (and EOF) on the server.
+        let mime = match ext {
+            "mp3" => "audio/mpeg",
+            "aac" => "audio/aac",
+            "flac" => "audio/flac",
+            "ogg" => "audio/ogg",
+            "m4a" => continue, // ISO MP4 is local only.
+            _ => unreachable!(),
+        };
+        let data = fs::read(&temp.0).unwrap();
+        let hold_back = data.len() / 4;
+        let (source, resume, server) = media_server("200 OK", mime, data, hold_back);
+        let asset = Asset::start(source, 48_000, true).unwrap();
+        let queue = asset.queue.as_ref().unwrap();
+        wait(|| queue.len() >= 9600 || asset.result.get().is_some());
+        assert!(
+            asset.result.get().is_none(),
+            "early {ext} EOF: {:?}",
+            asset.error()
+        );
+        let mut mix = Mixer::new(48_000);
+        mix.replace(Some(asset.clone()));
+        let early_peak = (0..9600).map(|_| mix.next()[0].abs()).fold(0f32, f32::max);
+        eprintln!("chunked {ext} before EOF: peak {early_peak}");
+        assert!(early_peak > 0.005 && mix.status().position >= 0.2, "{ext}");
+        drop(resume);
+        server.join().unwrap();
+        wait(|| asset.result.get().is_some());
+        assert_eq!(asset.error(), None, "{ext}");
+        assert!(queue.len() > 72000, "short {ext} stream");
     }
 }
 
@@ -588,7 +630,7 @@ fn monitor_loop_and_crossfade() {
         use std::io::Read;
         assert!(monitor.0.try_wait().unwrap().is_none());
         reader.read_to_end(&mut bytes).unwrap();
-        for s in bytes[frames.len() * 8..].chunks_exact(8) {
+        for s in bytes[frames.len() * 8..].as_chunks::<8>().0 {
             let frame = [
                 f32::from_le_bytes(s[..4].try_into().unwrap()),
                 f32::from_le_bytes(s[4..].try_into().unwrap()),

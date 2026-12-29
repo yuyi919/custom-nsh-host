@@ -305,11 +305,11 @@ impl LocalPty {
             .name("nsh-pty-close".into())
             .spawn(move || {
                 if let Ok((master, child)) = close.recv() {
-                    if let Some(mut child) = child {
-                        if !matches!(child.try_wait(), Ok(Some(_))) {
-                            let _ = child.kill();
-                            let _ = child.wait();
-                        }
+                    if let Some(mut child) = child
+                        && !matches!(child.try_wait(), Ok(Some(_)))
+                    {
+                        let _ = child.kill();
+                        let _ = child.wait();
                     }
                     drop(master);
                 }

@@ -528,18 +528,69 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
+    // Use this test binary for both processes, so the same case covers
+    // process groups and Windows Job Objects without relying on a shell.
     #[test]
     fn wrapper_retaining_pipe_is_bounded() {
-        let mut cmd = Command::new("/bin/sh");
-        cmd.args(["-c", "sleep 8 & wait"]).stdout(Stdio::piped());
-        let start = Instant::now();
-        assert!(
-            capture(cmd, Duration::from_millis(150), 512)
-                .unwrap_err()
-                .contains("timed out")
-        );
-        assert!(start.elapsed() < Duration::from_secs(4));
+        const ROLE: &str = "NSH_TEST_GIT_PIPE_HOLDER";
+        const TEST: &str = "files::git::tests::wrapper_retaining_pipe_is_bounded";
+        let run = |role: &str| {
+            let mut cmd = Command::new(std::env::current_exe().unwrap());
+            cmd.args(["--exact", TEST]).env(ROLE, role);
+            cmd
+        };
+        match std::env::var(ROLE).as_deref() {
+            Ok("wrapper") => {
+                let _ = run("holder").status().unwrap();
+                return;
+            }
+            Ok("exiting") => {
+                // Deliberately leave the pipe to the descendant alone.
+                drop(run("holder").spawn().unwrap());
+                return;
+            }
+            Ok("holder") => {
+                let lock = fs::File::create_new("holder.lock").unwrap();
+                lock.try_lock().unwrap();
+                fs::write("ready", []).unwrap();
+                thread::sleep(Duration::from_secs(10));
+                drop(lock);
+                return;
+            }
+            _ => {}
+        }
+        for role in ["wrapper", "exiting"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let mut cmd = run(role);
+            cmd.current_dir(tmp.path())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null());
+            let start = Instant::now();
+            assert!(
+                capture(cmd, Duration::from_secs(2), 4096)
+                    .unwrap_err()
+                    .contains("timed out")
+            );
+            assert!(start.elapsed() < Duration::from_secs(7));
+            assert!(
+                tmp.path().join("ready").exists(),
+                "descendant did not start"
+            );
+            let lock = fs::File::options()
+                .write(true)
+                .open(tmp.path().join("holder.lock"))
+                .unwrap();
+            // A grandchild may be reparented before its file descriptions
+            // close. It must release the lock well before its own 10 s timer.
+            let deadline = Instant::now() + Duration::from_secs(1);
+            while let Err(err) = lock.try_lock() {
+                assert!(
+                    matches!(err, fs::TryLockError::WouldBlock) && Instant::now() < deadline,
+                    "a descendant survived cancellation: {err}"
+                );
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
     }
 
     #[test]

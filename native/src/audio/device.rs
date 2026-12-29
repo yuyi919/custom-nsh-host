@@ -311,7 +311,7 @@ fn callback_keeps_rendered_frames_while_control_lock_is_busy() {
         let _control = mix.lock().unwrap();
         let mut stereo = [0f32; 128];
         frames.consume(&mut stereo, 2, 8000);
-        for pair in stereo.chunks_exact(4) {
+        for &pair in stereo.as_chunks::<4>().0 {
             assert_eq!(pair, [0.25, -0.5, -0.25, 0.5]);
         }
         let pending = frames.data.len();
@@ -382,7 +382,7 @@ fn startup_fills_before_a_burst_of_large_callbacks() {
     let mut data = [0f32; 5120];
     for _ in 0..3 {
         frames.consume(&mut data, 2, 48_000);
-        assert!(data.chunks_exact(2).all(|v| v == [0.25, -0.25]));
+        assert!(data.as_chunks::<2>().0.iter().all(|&v| v == [0.25, -0.25]));
     }
     assert_eq!(frames.data.len(), 480);
 }

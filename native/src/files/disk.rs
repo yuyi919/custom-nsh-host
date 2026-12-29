@@ -194,7 +194,7 @@ mod tests {
         let _socket = std::os::unix::net::UnixListener::bind(root.join("socket")).unwrap();
         let private = root.join("private");
         fs::create_dir(&private).unwrap();
-        fs::set_permissions(&private, fs::Permissions::from_mode(0)).unwrap();
+        fs::set_permissions(&private, fs::Permissions::from_mode(0o000)).unwrap();
         let blocked = fs::read_dir(&private).is_err();
         let report = analyze(&grant(root), root, 50).unwrap();
         fs::set_permissions(&private, fs::Permissions::from_mode(0o700)).unwrap();

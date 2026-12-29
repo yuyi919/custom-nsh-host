@@ -163,6 +163,14 @@ test("Ghostty renders the actual VT, then starts and disposes a shell on demand"
     if (app.texts().some((s) => s.includes("NSH_PTY_OK"))) break;
   }
   expect(app.texts().some((s) => s.includes("NSH_PTY_OK"))).toBe(true);
+  // The last bytes must survive a shell exiting before the next UI poll.
+  await app.type("id:term-line", host.platform.startsWith("windows") ? "echo NSH_^DRAIN& exit" : "echo NSH_''DRAIN; exit");
+  await app.submit("id:term-line");
+  await app.waitFor("预览模式", { timeout: 12000 });
+  await app.press("id:term-read");
+  await app.waitUntil(() => app.texts().some((s) => s.includes("NSH_DRAIN") && s.includes("进程已退出")));
+  await app.press("id:term-toggle");
+  await app.waitFor("结束会话");
   await app.press("id:term-toggle");
   await app.waitFor("预览模式");
   await app.press("id:term-toggle");
@@ -190,12 +198,14 @@ test("AudioDeck controls a real file and starts HTTP playback before EOF", async
   await app.waitUntil(() => app.texts().some((s) => s === "播放中" || s === "输出设备不可用"));
   if (app.texts().includes("输出设备不可用")) {
     // Hosted Windows runners do not always have an audio endpoint.
+    console.log("AudioDeck: no default output device, checking the unavailable state");
     expect(host.requireAudio).toBe(false);
     expect(app.texts().some((s) => s.includes("no default output device"))).toBe(true);
     await app.press("id:tab-icons");
     await app.waitFor("id:icon-Rocket");
     return;
   }
+  console.log("AudioDeck: opened an output device, exercising WAV and chunked HTTP");
   await app.waitFor("0:12");
   await app.press("id:audio-toggle");
   await app.waitFor("已暂停");
@@ -265,8 +275,8 @@ test("FileTools inspects folders, repository, file previews and space on demand"
   await app.waitUntil(() => app.texts().some((s) => s.includes("expected an absolute path")));
 }, 60000);
 
-test("FileTools copies and verifies only new files in the test app data directory", async () => {
-  if (!native.includes("FileTools")) return;
+const exportTest = native.includes("FileTools") ? test : test.skip;
+exportTest("FileTools copies and verifies only new files in the test app data directory", async () => {
   // NSH test_host::fresh_data_dir isolates the app's exports per opened window.
   const app = await desktop();
   await app.press("id:tab-tools");
@@ -304,10 +314,18 @@ test("FileTools copies and verifies only new files in the test app data director
   await app.waitFor("example.json");
 }, 45000);
 
-test("AudioStudio loops, preloads, crossfades and changes mixer parameters", async () => {
-  if (!host.advancedAudio) return;
+const studioTest = native.includes("AudioDeck") ? test : test.skip;
+const studioTitle = host.advancedAudio ? "AudioStudio loops, preloads, crossfades and changes mixer parameters"
+  : "AudioStudio controls stay hidden when the host has only basic playback";
+studioTest(studioTitle, async () => {
   const app = await desktop();
   await app.press("id:tab-audio");
+  if (!host.advancedAudio) {
+    await app.waitFor("待播放");
+    expect(app.texts().includes("混音台")).toBe(false);
+    expect(app.texts().includes("循环与切换")).toBe(false);
+    return;
+  }
   await app.press("id:audio-studio");
   await app.waitFor("立体声与效果");
   await app.press("id:audio-space");
@@ -322,10 +340,12 @@ test("AudioStudio loops, preloads, crossfades and changes mixer parameters", asy
   await app.press("id:audio-demo");
   await app.waitUntil(() => app.texts().some((s) => s === "播放中" || s === "输出设备不可用"));
   if (app.texts().includes("输出设备不可用")) {
+    console.log("AudioStudio: no default output device, checked effects and unavailable state only");
     expect(host.requireAudio).toBe(false);
     expect(app.texts().some((s) => s.includes("no default output device"))).toBe(true);
     return;
   }
+  console.log("AudioStudio: opened an output device, exercising loop and transition");
   await app.press("id:audio-soft");
   await app.waitFor("3200 Hz");
   await app.press("id:audio-playback");

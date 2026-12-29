@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-29T17:37:26Z'
-updated_date: '2026-12-29T18:57:59Z'
+updated_date: '2026-12-29T19:38:00Z'
 labels:
   - P1
   - audio
@@ -38,3 +38,9 @@ ordinal: 10000
 <!-- SECTION:PLAN:BEGIN -->
 按 ADR-4 分离逐帧混音和设备输出，复用现有 AudioDeck。离线逐帧、真实虚拟声卡、NSH 操作和旧版降级均验证后由独立子代理复核。
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+7eed822 已完成原生与 UI 集成并发起三目标验证。额外回归覆盖完整解码后再预载、重播重新预热、压缩音频在 HTTP 结束前可用，以及在托管机器上真实下载刚上传的产物生成 SDK 入口。Linux 虚拟输出按双声道样本逐帧核对，Windows 缺少音频端点时只允许明确的设备缺失错误。
+<!-- SECTION:NOTES:END -->
