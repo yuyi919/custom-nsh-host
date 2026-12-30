@@ -11,6 +11,30 @@
 - **Playground**。新版 `View.tooltip` 需要元素。四处原有的纯文本提示改为共用 `nsh/base` 的 `Tooltip`。用悬停显示图标名、移开隐藏的方式，在 0.11.1 和已发布的 0.10.0 Linux Native 验证。调试版 NSH 会报告 Ghostty 组件在配置同步和光标重置的 effect 中写入信号。实际终端、输入和会话回收检查通过，保留上游源码以便继续对照。
 - **独立验证**。使用官方 0.11.1 CLI 和同版 Web 组件，打包 WasmProbe 后在 Chromium 实际得到 `Wasm result 41 42 42`。Linux 原生库在独立 48 kHz 虚拟声卡上通过 67 项测试。5 次回绕后交叉淡化，回录 115,200 帧，0 个静音帧。
 
+### 预构建与开发验证
+
+[首轮 97aefc5](https://github.com/yuyi919/custom-nsh-host/actions/runs/52668564049) 通过 Windows Native、Linux Native 和 Windows GPUI。Linux 与 Windows Native 作业分别用时 15 分 1 秒和 28 分 34 秒，sccache 命中率为 89.76% 和 89.39%。Windows GPUI 用时 27 分 55 秒。首次升级已恢复 Rust 缓存。两端 Native 窗口均暴露了上文的提示兼容问题。[修正提示后的 13b5c57](https://github.com/yuyi919/custom-nsh-host/actions/runs/52670371920) 通过两端各 9 项窗口测试，日志中对应的协议警告已消失。
+
+前两次试跑的 `tar.gz` 附带旧版首页。复用本次升级的构建请选 [25cba66 的开发包](https://github.com/yuyi919/custom-nsh-host/actions/runs/52672550119)，产物保留期内可执行 `node playground --ci=52672550119 --stream-demo`。GitHub 标记的到期时间为 2027-03-30 03:38 UTC。本次没有发布 SDK 或标签。
+
+[开发构建](https://github.com/yuyi919/custom-nsh-host/actions/runs/52672550119) 使用 Cargo 的 release 配置，关闭 LTO，16 个代码生成单元，Cargo 并行度为 2。下表的时长是 GitHub Actions 单个作业从开始到完成的总时间，含缓存还原、打包和验证。sccache 命中次数只统计送到编译器缓存的请求。两端 Native 产物上传后都通过 `gh` 重新下载并生成了绑定。
+
+| 平台 | 作业时间与缓存 | 结果 |
+| --- | --- | --- |
+| [Linux x64 Native](https://github.com/yuyi919/custom-nsh-host/actions/runs/52672550119/job/163007131343) | 8 分 31 秒，恢复 Rust 缓存，sccache 33/34 | 67 项原生测试和 9 项窗口测试通过。MP3、FLAC、ADTS AAC、Ogg 均在响应结束前输出。循环和切换回录 115,200 帧，静音帧为 0 |
+| [Windows x64 Native](https://github.com/yuyi919/custom-nsh-host/actions/runs/52672550119/job/163007131347) | 9 分 58 秒，恢复 Rust 缓存，sccache 35/36 | 58 项宿主测试、3 项 QuickSearch 测试、9 项窗口测试通过，包括 ConPTY。无默认输出设备，跳过 2 项设备测试，窗口验证无设备提示 |
+| [Windows x64 GPUI](https://github.com/yuyi919/custom-nsh-host/actions/runs/52672550119/job/163007131277) | 13 分 2 秒，恢复 Rust 缓存，未开启 sccache | 构建与打包通过。核验了 x64 可执行文件、图标、57 份许可和说明文件，未运行 GPUI 窗口 |
+
+独立复审通过。另在 Linux 的 25cba66 产物上用 `node playground test --ci=52672550119 --moonbit` 重跑 9 项窗口用例，包含普通 Wasm 与 WasmGC 的 MoonBit 表达式解析。macOS ARM64 仅核对了依赖解析。
+
+### 本地复核
+
+- 用 Linux 官方 0.11.1 CLI 对两个平台的全部命名导出逐一做类型检查和打包。Windows 比 Linux 多 `QuickSearch`。同一应用切回 Linux 绑定后，再导入它会报 TS2305，移除这项导入后窗口运行时能取得全部 9 个公共导出。两端均使用对应平台的官方 CLI 与实际 Native 窗口验证模块调用。
+- Debian 13 x64、Node.js 22.24.0。此环境中 `gh` 访问产物的临时下载地址返回 Forbidden。改用 GitHub 连接器取回 ZIP，按 Actions 的 SHA-256 校验后交给 [Playground 的解包和缓存逻辑](../playground/ci.mjs)。在独立仓库副本中运行 `node playground --ci=RUN_ID --stream-demo`，从开始到开发窗口连接为 2.42 秒（97aefc5）和 4.49 秒（25cba66）。实际填入测试流、播放、暂停并继续。改一处 TSX 后，CLI 报告重建用时分别为 187 和 154 毫秒。手动重载与 `NSH_AUTO_RELOAD=1` 自动应用都已验证。此计时不含首次下载。
+- 用 25cba66 的两份 Native 归档打出临时平台包和 SDK，核对平台摘要、许可证、图标、声明及执行权限。另在独立应用中用本机 HTTPS 安装 Linux 包。`nsh-host setup` 首次准备 2.44 秒，缓存复用 0.17 秒，第二次没有网络请求。独立应用运行了[四段文档示例](../playground/NATIVE.md)，验证图标、VT、Wasm 和音频切换。在含 50,150 个文件的目录中验证了列表 20,000 项、分析 50,000 项的上限。未授权的 PTY、Git、文件读写和网络访问均被拒绝。
+- 在同一份 Linux 测试应用中保留 `.nsh` 和平台缓存，交替使用已发布的 `0.0.3-dev.50217152568` 和 13b5c57 的临时 SDK，对应的 NSH 版本为 `0.10.0 → 0.11.1 → 0.10.0 → 0.11.1`。每次更换 npm 依赖后都执行 `nsh-host setup`，配对官方 CLI 再检查、构建、启动。源码未改，窗口内的搜索和图标均可用，`baldron-nsh-native` 的值导出数为 1、9、1、9。同一版两次生成的字节码摘要相同。
+- 沿用下文的 [MP3 实时供流方法](#定速流的额外回归)，按 100 和 250 毫秒分组。首轮使用 0.11.1 时，两组各测到一次间隙，分别为 96.69 和 49.29 毫秒。第 12 秒停发 2 秒的试验测到一次 2.04 秒间隙，之后继续播放。另将 0.10.0 与 0.11.1 交替测两轮，每版每种分组各播两次，每次 20 秒。旧版 4 次中有 2 次出现间隙（50.02 和 47.27 毫秒），新版 4 次中有 1 次（46.90 毫秒），正常供流时均未记录到二次缓冲。这些结果只能说明两版在本测试环境中都可能出现短暂停顿。不能据此认定为 0.11.1 回归或保证流媒体无缝播放。
+
 ## NSH 0.10.0 的调研与历史结果
 
 2026-12-29 UTC，TASK-5。宿主基线为 [主分支 ab80ef1](https://github.com/yuyi919/custom-nsh-host/commit/ab80ef1514bedbe9f6294c4f5487ffdee0dbd628) 和 [Playground b49c80c](https://github.com/yuyi919/custom-nsh-host/commit/b49c80cbed788f15d983bbd1fd3564d3659f50a0)。下表是实现前的源码快照。实际接口、资源上限与运行示例见 [Native 使用说明](../playground/NATIVE.md)。判断某个版本能否使用还要核对该平台的 `native-modules.json`、测试和发布包。

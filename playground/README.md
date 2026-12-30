@@ -1,6 +1,6 @@
 # NSH Playground
 
-在本仓库直接试用 Native 模块。改 TSX 可以热更新，切换宿主后重启即可。无需克隆 Baldron OS，也不需要在本机运行 Cargo。
+在本仓库直接试用 Native 模块。修改 TSX 可以热更新，切换宿主后重启即可。无需克隆 Baldron OS，也不需要在本机运行 Cargo。
 
 ## 启动
 
@@ -11,7 +11,9 @@
 | 本分支的 0.11.1 构建 | [NSH 0.11.1](https://github.com/longbridge/nsh/releases/tag/v0.11.1) |
 | 锁定的预发布和旧版 0.10.0 构建 | [NSH 0.10.0](https://github.com/longbridge/nsh/releases/tag/v0.10.0) |
 
-先用 `node playground setup --ci=RUN_ID` 查看产物的 NSH 版本。此命令可单独下载、校验并生成绑定，无需安装 CLI。运行前用 `nsh --version` 核对正式版。两版共存时可以用 `NSH_BIN` 指向要运行的 CLI 可执行文件。如果 `NSH_HOST_DIR` 自带 `bin/nsh` 或 `bin/nsh.exe`，优先使用该文件。版本不符会在启动前退出。
+先用 `node playground setup --ci=RUN_ID` 查看产物的 NSH 版本。此命令可单独下载、校验并生成绑定，无需安装 CLI。运行前用 `nsh --version` 核对正式版。
+
+如果通过[官方脚本](https://github.com/longbridge/nsh/blob/9b9260cd8ce04e797729e424c6188f79715bce85/website/docs/installation.md)安装，`nsh upgrade stable` 会升级到**最新稳定版**。需要固定版本时，安装脚本支持用 `NSH_VERSION` 指定标签（如 `v0.11.1`）。已有两个版本时可用 `NSH_BIN` 指向要运行的 CLI 可执行文件。如果 `NSH_HOST_DIR` 自带 `bin/nsh` 或 `bin/nsh.exe`，优先使用该文件。版本不符会在启动前退出。
 
 Linux CI 使用 Ubuntu 24.04 x64。0.11.1 的 Native 二进制引用的最高非弱 glibc 符号版本为 `GLIBC_2.35`。运行还需 GTK 4.14 及以上版本和 ALSA 运行库。Ubuntu 24.04 对应 `libgtk-4-1` 和 `libasound2t64`。启动需要这些共享库，播放才需要实际输出设备。处理中文请安装相应字体。Git 状态依赖系统 Git。
 
@@ -88,7 +90,7 @@ node playground --ci=RUN_ID --stream-demo
 可选安装 [MoonBit](https://www.moonbitlang.com/download/) 后运行以下命令。普通启动不会调用 MoonBit。
 
 ```sh
-node playground --ci --moonbit
+node playground --ci=RUN_ID --moonbit
 ```
 
 在 Wasm 实验中打开「MoonBit AST」。对同一个中文表达式切换 `wasm` 和 `wasm-gc`，比较首次解析与复用实例的耗时。输入 `1 + )` 可查看错误位置。样例将 UTF-8 写入线性内存，读取模块生成的 JSON，最多接受 4096 字节输入。离开页面会释放实例。编译的[解析器源代码](../research/wasm/ast/parse.mbt)和[测量说明](../research/WASMTIME.md)均在本仓库。
@@ -112,15 +114,19 @@ NSH_HOST_DIR=/path/to/my-native node playground
 
 ## 开发与验证
 
+保存 TSX 后，窗口顶部会提示 `Update ready · Reload`。点击提示或按 `Ctrl+R` 应用更新。要在每次重建后立即应用，启动前设置 `NSH_AUTO_RELOAD=1`，例如在 PowerShell 里执行 `$env:NSH_AUTO_RELOAD = '1'`。重载会重新挂载应用，正在试听时可以保留默认的手动确认。
+
+以下命令使用同一次构建。把 `RUN_ID` 替换为实际编号。
+
 ```sh
-node playground setup --ci
-node playground check --ci
-node playground test --ci
-node playground build --ci
+node playground setup --ci=RUN_ID
+node playground check --ci=RUN_ID
+node playground test --ci=RUN_ID
+node playground build --ci=RUN_ID
 node --test playground/ci.test.mjs
 ```
 
-四个子命令依次用于只生成绑定、检查类型、在真实桌面窗口运行交互测试、生成本地应用包。都可去掉 `--ci` 或加 `--moonbit`。测试需要图形会话，Linux 无头环境可用 Xvfb。Windows 用例会主动搜索一次 Command Prompt，确认仅在提交查询后加载应用列表，全程不启动任何匹配项。最后一项测试产物选择、校验和版本配对，无需桌面。应用包包含示例目录的本机路径，仅用于开发。
+前四个命令依次准备宿主和绑定、检查类型、在真实桌面窗口运行交互测试、生成本地应用包。可加 `--moonbit`。去掉 `--ci=RUN_ID` 会使用指定的 `NSH_HOST_DIR` 或锁定的预发布。测试需要图形会话，Linux 无头环境可用 Xvfb。Windows 用例会主动搜索一次 Command Prompt，确认仅在提交查询后加载应用列表，全程不启动任何匹配项。最后一项测试产物选择、校验和版本配对，无需桌面。应用包包含示例目录的本机路径，仅用于开发。
 
 音频窗口测试通过本机临时 HTTP 服务验证响应结束前已播放。可单独运行 `node playground test --ci=RUN_ID --filter=AudioDeck` 或 `--filter=AudioStudio`。设 `PLAYGROUND_REQUIRE_AUDIO=1` 会将缺少输出设备视为失败。设 `PLAYGROUND_REQUIRE_GIT=1` 会要求 Git 能识别当前仓库。旧宿主会验证缺失时的提示。缺少文件导出或全部音频能力时，对应的进阶测试会报告跳过。仅有基础播放的版本还会验证混音和切换面板隐藏。
 
