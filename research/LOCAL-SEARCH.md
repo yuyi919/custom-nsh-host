@@ -34,3 +34,21 @@ SDR 的 101 代表一个活跃特征，文档 ID 101 代表某篇文档。只有
 - 用 `python3 -m unittest ci.test_locks` 核对锁文件。升级时对照 [upstream 清单](UPSTREAM.md)以及 [构建检查](../build.py)，同时验证新生成声明和各平台许可文件。
 
 隔离实验里 SQLite trigram 能搜到「全文检索」，直接搜索「检索」没有结果。因此采用相同的写入和查询预处理，将汉字分开后交给 unicode61 并用短语匹配。单字和双字可以命中，反序短语不命中。它没有词典、同义词或自动繁简转换。上述实验验证功能边界，未测大规模吞吐和召回率。
+
+## 从应用侧复核
+
+用 NSH 0.11.1 的 Linux Native 调试构建在本地打包平台包和 SDK。新建独立应用，通过本地压缩包填充 SDK 缓存，再执行 `nsh-host setup`、`nsh check`、`nsh build --release` 和目标窗口测试。安装过程没有访问发布渠道。把[应用示例](../playground/NATIVE.md)原样作为函数调用，返回文档 42、相似度 1/3 和保存的排序偏好。重开两个数据库后能读回并删除记录。释放原始 SDR 后，交集、并集、差集的活跃位数仍为 2、4、1。
+
+另在目标窗口创建 1,025 条 32 维向量，使用其中一条记录的文档 ID `4294967295` 检查 SQLite 和候选查询对 u32 上界的处理。建图前启动间隔为 16 毫秒的 JS 计时器。提交建图后立即发起一次 SDR 重叠计算。在一次 Linux 调试构建中，建图用了 3,307 毫秒，计时器触发 164 次，重叠计算在建图完成前返回。此实验只验证后台建图期间引擎还能调度任务。实际速度取决于数据、设备负载和编译配置。
+
+## 预构建验收
+
+[09af973 的构建记录](https://github.com/yuyi919/custom-nsh-host/actions/runs/52824832878)对应本次实现。首轮分别下载三个归档并核对 GitHub 提供的 SHA-256。Windows 和 Linux Native 中的四个检索类声明一致，Windows 另有 QuickSearch。安装和试运行方式见 [Playground](../playground/README.md)。
+
+| 目标 | 结果与边界 |
+| --- | --- |
+| [Windows Native](https://github.com/yuyi919/custom-nsh-host/actions/runs/52824832878/job/163519544964) | 83 项原生模块、3 项 QuickSearch、6 项无界面托盘和 13 项窗口测试通过。托管机没有默认输出设备，跳过 2 项需要设备的 Rust 测试。窗口验证了最小化和无设备提示。上传后通过 GitHub CLI 下载并生成绑定 |
+| [Linux Native](https://github.com/yuyi919/custom-nsh-host/actions/runs/52824832878/job/163519544856) | 93 项原生模块、6 项无界面托盘和 13 项窗口测试通过。首轮上传后 CLI 回下载失败。通过 GitHub 连接器独立下载首轮产物，校验后在另一环境从缓存加载，含 MoonBit 的 13 项窗口测试均通过。[同一提交第二次运行](https://github.com/yuyi919/custom-nsh-host/actions/runs/52824832878/job/163535906298)通过全部检查，含上传后的 CLI 下载。两份压缩包解开后的 104 个文件逐一校验相同，首次下载失败的具体原因未确定。另见[托盘与音频复核](PLAYBACK-AND-TRAY.md) |
+| [Windows GPUI](https://github.com/yuyi919/custom-nsh-host/actions/runs/52824832878/job/163519544824) | 构建和归档通过，核对了宿主可执行文件及许可。未运行图形界面 |
+
+作为兼容性检查，在锁定的旧版 SDK 上用 NSH 0.10.0 对 Linux Native 运行窗口测试，11 项通过，2 项按能力跳过。此时混合检索测试覆盖的是缺少模块时的提示。验证新功能时，应以导出的四个类和实际检索结果为准。

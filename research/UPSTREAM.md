@@ -12,6 +12,10 @@
 | --- | --- | --- |
 | [longbridge/nsh · v0.11.1](https://github.com/longbridge/nsh/tree/9b9260cd8ce04e797729e424c6188f79715bce85) | [prepare.py](../prepare.py) 校验提交并修改生成目录 | nsh-cli 的 own_sets、runtime、rust_app；四个桌面入口的 registry；GPUI 工作区、字节码与运行时布局 |
 | [dmtrKovalenko/fff · 0.12.1](https://github.com/dmtrKovalenko/fff/tree/a0ad633f6a2657752dab89b4819249a3115faaf6/crates/fff-core) | [native/Cargo.toml](../native/Cargo.toml) 精确锁定 fff-search | FilePicker、文件监听与取消、共享读锁、相对路径、溢出文件和删除标志 |
+| [rusqlite · 0.44.0](https://github.com/rusqlite/rusqlite/tree/2bf39cdd95c32d5eb83dd98acda531ac9acbd1b4) | [SQLite 文档库](../native/src/storage/sqlite.rs) | bundled SQLite、FTS5、中文短语、BM25 权重和日志文件检查 |
+| [heed · 0.23.1](https://github.com/meilisearch/heed/tree/342b29c6559baaff0230338b76869959ea091abf/heed) | [应用键值](../native/src/storage/kv.rs)和向量快照 | 对照 fff 的 heed 版本，核实 LMDB 只链接一次，检查关闭、重开与许可证 |
+| [hannoy · 0.3.0](https://github.com/nnethercott/hannoy/tree/7d26c3c6a5f0a2c87c7f636484b1fdf9c3717a87) | [HNSW 及候选过滤](../native/src/storage/vectors.rs) | 检查候选阈值、余弦距离、取消与写事务，分别覆盖线性和图检索路径 |
+| [roaring · 0.11.5](https://github.com/RoaringBitmap/roaring-rs/tree/0ce3fc8b55b193ce220253bfbc0c3e09bd171375/roaring) | [SDR 原生引用](../native/src/storage/sdr.rs)和倒排表 | 确认位图类型与 hannoy 兼容，验证空集、重复位和维度约束 |
 | [native-shell/nsh-icon · 0.2.5](https://github.com/native-shell/nsh-icon/tree/e546129b6306c8b526b4b24d0364ed604eb6fad3) | 编译 nsh-icon，提取同版本 Lucide 的 TS 导出与两份许可证 | src/tsx.rs、sets/lucide 的 nsh.json、原生注册、tsx/index.ts、crate 发布内容和校验值 |
 | [shixiaozhong/VeloFiles](https://github.com/shixiaozhong/VeloFiles/tree/ee527aaa246f99d773057d28cfbda32c8eba0fc8/ext) | [quick-search](../quick-search/README.md) 复制改写自这个历史快照，MIT。其余五类功能在 [FileTools](../native/src/files) 独立实现 | apps.rs、matcher.rs、pinyin_util.rs；另读 index.rs、lib.rs 判断初始化和权限变化 |
 | [minifish-org/nsh-ghostty](https://github.com/minifish-org/nsh-ghostty/tree/43afd626f96de9f6bbfafe535898d2a0908afdac) | Rust 终端参考 | Cargo.toml、字节流、剪贴板约定、外部构建工具 |

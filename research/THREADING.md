@@ -10,6 +10,7 @@ NSH 0.11.1 把 QuickJS、输入回调、响应式更新和布局放在引擎线�
 | [终端](../native/src/terminal.rs) | `LocalPty.open` 构造命令、打开 PTY、创建进程。读写和回收各有独立线程 | 校验授权和尺寸，收发有限大小的队列数据，更新网格与 Ghostty 画面 |
 | [音频](../native/src/audio/mod.rs) | `playFileAsync`、`streamFileAsync`、`playUrlAsync` 按需打开设备。独立解码线程读取本地或网络数据，混音线程填充队列，设备回调只消费已准备的帧 | 授权、路径解析、确认当前请求、提交音源、查询状态、控制播放和显式停止 |
 | [文件工具](../native/src/files/mod.rs) | 文件系统操作、Git、预览、归档和校验 | 提取授权范围，转换参数和结果 |
+| [本地检索](LOCAL-SEARCH.md) | SQLite、heed、SDR 运算和向量读写共用 4 个后台名额。建图单独限 1 项，使用 2 个 Rayon 线程。KV 和向量引用在工作线程回收 | 复制输入与返回值，读取 SDR 的宽度和位数，发出取消请求 |
 | [Fff](../native/src/lib.rs) 与 [Windows QuickSearch](../native/src/quick.rs) | 索引、匹配、枚举快捷方式。共用 Fff 索引的文件查询在后台串行访问 | 发起查询、接收结果和更新界面 |
 
 `async fn` 提供 Promise，NSH 仍在引擎线程轮询任务。耗时的同步操作要显式交给 `blocking` 或已有的专用线程。Wasm、PTY、音频设备各有 2 个并发启动名额，文件任务有 6 个。[工作线程限制](../native/src/background.rs)在工作结束时归还名额，超额时返回 `busy`。这是进程内的并发数，已打开的会话、活跃解码器、搜索索引各有自己的生命周期。音频解码器最多同时运行 6 个。
