@@ -1,5 +1,5 @@
 """Apply the same statically linked registry to the NSH compiler and desktop hosts."""
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import hashlib
 import io
 import os
@@ -7,19 +7,46 @@ import tarfile
 import shutil
 import subprocess
 
-REV = "138a434c038b0d7604eb8eaf82719aeb882629b2"
+from ci.upstream import GHOSTTY, NSH_REV, NSH_VERSION, crate as load_crate
+
 ROOT = Path(__file__).resolve().parent
 os.chdir(ROOT)
 if not Path("nsh").exists():
-    subprocess.run(["git", "clone", "--depth=1", "--branch=v0.10.0",
+    subprocess.run(["git", "clone", "--depth=1", f"--branch=v{NSH_VERSION}",
                     "https://github.com/longbridge/nsh.git", "nsh"], check=True)
-if subprocess.check_output(["git", "-C", "nsh", "rev-parse", "HEAD"], text=True).strip() != REV:
-    raise SystemExit("Unexpected NSH revision")
+if subprocess.check_output(["git", "-C", "nsh", "rev-parse", "HEAD"], text=True).strip() != NSH_REV:
+    raise SystemExit(f"Expected NSH {NSH_VERSION} ({NSH_REV}). Move the old nsh/ checkout aside and rerun prepare.py.")
+
+# Cargo's patch table cannot satisfy ^0.10 with 0.11. Only change the
+# NSH requirements in a private copy, never edit Cargo's shared registry.
+ghostty = Path(".nsh-deps/nsh-ghostty")
+with tarfile.open(fileobj=io.BytesIO(load_crate(GHOSTTY)), mode="r:gz") as archive:
+    for member in archive:
+        if not member.isfile():
+            continue
+        rel = PurePosixPath(member.name).relative_to(f"nsh-ghostty-{GHOSTTY['version']}")
+        if ".." in rel.parts:
+            raise ValueError("Invalid nsh-ghostty archive path")
+        if rel.parts[:2] != ("native", "src") and str(rel) not in ("Cargo.toml", "LICENSE", "NOTICE"):
+            continue
+        data = archive.extractfile(member).read()
+        if str(rel) == "Cargo.toml":
+            manifest = data.decode("utf-8")
+            for name in ("nsh-core", "nsh-base"):
+                old = f'[dependencies.{name}]\nversion = "0.10.0"'
+                if manifest.count(old) != 1:
+                    raise ValueError(f"Unexpected {name} dependency in nsh-ghostty")
+                manifest = manifest.replace(old, f'[dependencies.{name}]\nversion = "={NSH_VERSION}"')
+            data = manifest.encode()
+        dest = ghostty / rel
+        if not dest.exists() or dest.read_bytes() != data:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
 
 # nsh-ghostty uses both crates. Its components and the host must share types.
 for directory, prefix in [("nsh", "crates"), ("nsh/crates/gpui", "..")]:
     workspace = Path(directory) / "Cargo.toml"
-    body = workspace.read_text()
+    original = body = workspace.read_text(encoding="utf-8")
     if "[patch.crates-io]" not in body:
         body += '\n[patch.crates-io]\n'
     marker = "[patch.crates-io]\n"
@@ -27,39 +54,21 @@ for directory, prefix in [("nsh", "crates"), ("nsh/crates/gpui", "..")]:
         dependency = f'{name} = {{ path = "{prefix}/{name}" }}'
         if dependency not in body.split(marker, 1)[1].split("\n[", 1)[0].splitlines():
             body = body.replace(marker, marker + dependency + "\n", 1)
-    if body != workspace.read_text():
-        workspace.write_text(body)
+    if body != original:
+        workspace.write_text(body, encoding="utf-8")
 
 for name in ["nsh-cli", "nsh-linux-host", "nsh-macos-host", "nsh-windows-host", "gpui/nsh-gpui-host"]:
     crate = Path("nsh/crates") / name
     src = crate / "src/main.rs"
     manifest = crate / "Cargo.toml"
     rel = os.path.relpath("native", crate).replace(os.sep, "/")
-    # macOS already has an optional icon dependency and registers it with nshm.
     icon_dep = 'nsh-icon = "=0.2.5"\n'
     custom_sets = "baldron_nsh_native::registry(), nsh_icon::registry()"
-    registry = custom_sets
-    if name == "nsh-macos-host":
-        icon_dep = ""
-        registry = custom_sets.replace("nsh_icon::", '#[cfg(not(feature = "nshm"))] nsh_icon::')
-        data = manifest.read_text().replace(', "dep:nsh-icon"', '').replace(
-            'nsh-icon = { workspace = true, optional = true }', 'nsh-icon = "=0.2.5"')
-        manifest.write_text(data)
     for path, old, new in [
-        (src, "vec![nsh_base::registry()]", "vec![nsh_base::registry(), " + registry + "]"),
+        (src, "vec![nsh_base::registry()]", "vec![nsh_base::registry(), " + custom_sets + "]"),
         (manifest, "[dependencies]\n", f'[dependencies]\nbaldron-nsh-native = {{ path = "{rel}" }}\n{icon_dep}'),
     ]:
         data = path.read_text(encoding="utf-8")
-        # Migrate an existing checkout prepared with the previous crate name.
-        migrated = data.replace("dschat_native::", "baldron_nsh_native::").replace(
-            "dschat-native = { path =", "baldron-nsh-native = { path =")
-        if migrated != data:
-            path.write_text(migrated, encoding="utf-8")
-            data = migrated
-        if path == src:
-            data = data.replace("vec![nsh_base::registry(), baldron_nsh_native::registry()]", old)
-        elif new not in data:
-            data = data.replace(f'baldron-nsh-native = {{ path = "{rel}" }}\n', "")
         if new in data:
             continue
         if data.count(old) != 1:
@@ -67,7 +76,7 @@ for name in ["nsh-cli", "nsh-linux-host", "nsh-macos-host", "nsh-windows-host", 
         path.write_text(data.replace(old, new), encoding="utf-8")
 
     if name in ("nsh-linux-host", "nsh-windows-host", "nsh-macos-host"):
-        data = src.read_text()
+        data = src.read_text(encoding="utf-8")
         if "--describe-custom-nsh" not in data:
             marker = "fn main() -> std::process::ExitCode {"
             assert data.count(marker) == 1
@@ -76,7 +85,7 @@ for name in ["nsh-cli", "nsh-linux-host", "nsh-macos-host", "nsh-windows-host", 
         let sets = [""" + custom_sets + """];
         println!("{}", baldron_nsh_native::describe_host(&sets));
         return std::process::ExitCode::SUCCESS;
-    }"""))
+    }"""), encoding="utf-8")
 
 for name, directory in [("desktop", "nsh"), ("gpui", "nsh/crates/gpui")]:
     lock = Path("locks") / (name + ".lock")

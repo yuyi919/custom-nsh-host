@@ -7,20 +7,18 @@ import tarfile
 import tempfile
 import zipfile
 
+from upstream import CLI_SHA256, NSH_VERSION
 from virtual_audio import output, verify_signal
 
 WINDOWS = os.name == "nt"
 
 
 def install_cli(root):
-    name, expected = (
-        ("nsh-windows-x86_64.zip", "2afa06c3d2514c062a7b02d7acec1a3ff6bdd8a3187b9dc40cc804e23681c8d2")
-        if WINDOWS else
-        ("nsh-linux-x86_64.tar.gz", "e3cf02629ba3efc781f76a60a29b7a85d89c5fba700dc868f346136f987e7f01")
-    )
+    name = "nsh-windows-x86_64.zip" if WINDOWS else "nsh-linux-x86_64.tar.gz"
+    expected = CLI_SHA256[name]
     cli = root / name
     subprocess.run(["curl", "-qfsSL", "--retry", "3", "--max-time", "180", "-o", cli,
-                    "https://github.com/longbridge/nsh/releases/download/v0.10.0/" + name], check=True)
+                    f"https://github.com/longbridge/nsh/releases/download/v{NSH_VERSION}/" + name], check=True)
     if hashlib.sha256(cli.read_bytes()).hexdigest() != expected:
         raise ValueError("Wrong NSH CLI checksum")
     if WINDOWS:

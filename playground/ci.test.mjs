@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { extractHost, findArtifact, selectedRun } from "./ci.mjs";
+import { checkVersions } from "./versions.mjs";
 
 const main = [
   { databaseId: 13, headSha: "new" },
@@ -54,4 +55,18 @@ test("an explicit run must belong to this repository and workflow", () => {
     { repository: null }, { head_repository: { full_name: "another/fork" } }]) {
     assert.throws(() => selectedRun({ ...run, ...untrusted }, "12"), /trusted desktop/);
   }
+});
+
+test("pairs the CLI with the selected host before generating any bindings", () => {
+  for (const v of ["0.10.0", "0.11.1"]) {
+    checkVersions(v);
+    checkVersions(v, "nsh " + v);
+    checkVersions(v, "nsh " + v + " (9b9260c)");
+  }
+  for (const other of ["0.10.0", "0.11.0", "0.11.10", "0.11.1-dev", "0.11.1 (abcdef0 nightly 2026-12-30)"]) {
+    assert.throws(() => checkVersions("0.11.1", "nsh " + other), /Expected NSH CLI 0\.11\.1/);
+  }
+  assert.throws(() => checkVersions("0.10.0", "nsh 0.11.1"), /Expected NSH CLI 0\.10\.0/);
+  assert.throws(() => checkVersions("0.11.0"), /Unsupported NSH host/);
+  assert.throws(() => checkVersions(undefined), /Unsupported NSH host/);
 });

@@ -1,11 +1,10 @@
-"""Load the notices from the exact crate archives identified by the Cargo lock."""
-import hashlib
+"""Ship notices from the pinned source archives, including our path dependency."""
 import io
-import os
 from pathlib import Path
-import subprocess
 import tarfile
 import tomllib
+
+from ci.upstream import GHOSTTY, crate, source_url
 
 FILES = {
     "windows": ("license-apache-2.0", "license-mit"),
@@ -32,23 +31,6 @@ FILES = {
 }
 
 
-def source_url(package):
-    name, version = package["name"], package["version"]
-    return f"https://static.crates.io/crates/{name}/{name}-{version}.crate"
-
-
-def crate(package):
-    filename = source_url(package).rsplit("/", 1)[-1]
-    home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
-    cache = next((home / "registry/cache").glob(f"index.crates.io-*/{filename}"), None)
-    data = cache.read_bytes() if cache else subprocess.check_output(
-        ["curl", "-qfsSL", "--retry", "3", "--max-time", "120", source_url(package)]
-    )
-    if hashlib.sha256(data).hexdigest() != package["checksum"]:
-        raise ValueError("Unexpected archive for " + filename)
-    return data
-
-
 def notices(lock):
     packages = tomllib.loads(Path(lock).read_text(encoding="utf8"))["package"]
     for name, files in FILES.items():
@@ -56,12 +38,17 @@ def notices(lock):
         if not matches:
             raise ValueError(f"Missing {name} in {lock}")
         for package in matches:
+            if name == "nsh-ghostty":
+                if package["version"] != GHOSTTY["version"] or "source" in package:
+                    raise ValueError("Expected the prepared nsh-ghostty crate")
+                package = GHOSTTY
             prefix = f"{name}-{package['version']}"
             with tarfile.open(fileobj=io.BytesIO(crate(package)), mode="r:gz") as archive:
                 for filename in files:
                     yield f"{prefix}-{filename}", archive.extractfile(f"{prefix}/{filename}").read()
     yield "Terminal.txt", (
-        "nsh-ghostty is linked with its Canvas renderer. The pinned ghostty-vt and "
+        "nsh-ghostty is linked with its Canvas renderer. Its Cargo manifest has been "
+        "adapted for this NSH version. The pinned ghostty-vt and "
         "ghostty-vt-sys crates declare Apache-2.0. The underlying libghostty-vt is MIT. "
         "portable-pty is used separately. The upstream NOTICE also lists optional features.\n"
     ).encode()

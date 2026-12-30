@@ -1,4 +1,5 @@
 /nsh/
+/.nsh-deps/
 /target/
 /native/target/
 /dist/

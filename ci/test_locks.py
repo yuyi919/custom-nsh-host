@@ -3,6 +3,8 @@ from pathlib import Path
 import tomllib
 import unittest
 
+from ci.upstream import GHOSTTY, NSH_VERSION
+
 
 class WindowsLocks(unittest.TestCase):
     def test_d3d12_windows_crate_matches_allocator(self):
@@ -25,10 +27,13 @@ class WindowsLocks(unittest.TestCase):
         for lock in [root / "native/Cargo.lock", *(root / "locks").glob("*.lock")]:
             with self.subTest(lock=lock.name):
                 packages = tomllib.loads(lock.read_text(encoding="utf8"))["package"]
-                for name in ("nsh-core", "nsh-base"):
+                for name in ("nsh-core", "nsh-base", "nsh-macros"):
                     instance, = [p for p in packages if p["name"] == name]
                     self.assertNotIn("source", instance)
+                    self.assertEqual(instance["version"], NSH_VERSION)
                 ghostty, = [p for p in packages if p["name"] == "nsh-ghostty"]
+                self.assertNotIn("source", ghostty)
+                self.assertEqual(ghostty["version"], GHOSTTY["version"])
                 dependencies = {dep.split()[0] for dep in ghostty["dependencies"]}
                 self.assertTrue({"nsh-core", "nsh-base", "ghostty-vt"} <= dependencies)
                 self.assertFalse({"wgpu", "portable-pty"} & dependencies)

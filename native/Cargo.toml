@@ -21,7 +21,7 @@ symphonia = { version = "=0.5.5", default-features = false, features = ["aac", "
 ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
 url = "2.5"
 nsh-core = { path = "../nsh/crates/nsh-core", features = ["declarations"] }
-nsh-ghostty = { version = "=0.10.0", default-features = false }
+nsh-ghostty = { path = "../.nsh-deps/nsh-ghostty", default-features = false }
 portable-pty = "=0.9.0"
 process-wrap = { version = "=10.0.0", default-features = false, features = ["std", "creation-flags", "job-object", "process-group"] }
 fff-search = { version = "=0.12.1", default-features = false, features = ["ripgrep"] }

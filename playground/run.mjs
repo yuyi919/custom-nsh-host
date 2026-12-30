@@ -1,9 +1,10 @@
 // The only development entry point. The NSH app itself never downloads or builds a host.
 import { execFileSync, execSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fixtureServer, makeAudio } from "./audio-fixtures.mjs";
+import { checkVersions } from "./versions.mjs";
 import { fromCI } from "./ci.mjs";
 import { plan } from "../sdk/lib/runtime.mjs";
 import { installArchive } from "../sdk/lib/setup.mjs";
@@ -34,9 +35,7 @@ async function released() {
   return { dir: layout.dir, label: "SDK " + json(spec).version };
 }
 
-function generate(dir, label, streamUrl) {
-  const manifest = json(join(dir, "native-modules.json"));
-  if (manifest.nsh !== "0.10.0") throw Error("Expected an NSH 0.10.0 host");
+function generate(dir, label, streamUrl, manifest) {
   const modules = manifest.sets.map((set) => ({
     name: set.specifier, exports: set.exports.map((entry) => entry.name),
   }));
@@ -108,10 +107,18 @@ async function main() {
 }
 
 async function launch(dir, label, layout, streamUrl) {
-  generate(dir, label, streamUrl);
-  console.log("NSH Playground ·", label, "·", platform);
-  if (command === "setup") return;
+  const manifest = json(join(dir, "native-modules.json"));
   const env = { ...process.env, ...layout.environment() };
+  // Resolve a caller-relative NSH_BIN before changing to the app directory.
+  if (env.NSH_BIN?.includes("/") || env.NSH_BIN?.includes(sep))
+    env.NSH_BIN = resolve(env.NSH_BIN);
+  const cli = env.NSH_BIN || "nsh";
+  const version = command === "setup" ? undefined
+    : execFileSync(cli, ["--version"], { cwd: app, env, encoding: "utf8" }).trim();
+  checkVersions(manifest.nsh, version);
+  generate(dir, label, streamUrl, manifest);
+  console.log("NSH Playground ·", label, "·", platform, "· NSH", manifest.nsh);
+  if (command === "setup") return;
   if (streamUrl) {
     // The opt-in fixture must stay on this machine, even with an HTTP proxy.
     // Preserve the developer's settings and only change the child's environment.
@@ -119,11 +126,6 @@ async function launch(dir, label, layout, streamUrl) {
     const current = env[key] ?? env.no_proxy ?? "";
     if (!current.split(",").some(value => ["*", "127.0.0.1"].includes(value.trim())))
       env[key] = current ? current + ",127.0.0.1" : "127.0.0.1";
-  }
-  const cli = env.NSH_BIN || "nsh";
-  const version = execFileSync(cli, ["--version"], { env, encoding: "utf8" }).trim();
-  if (!/^nsh 0\.10\.0\b/.test(version)) {
-    throw Error("Expected NSH CLI 0.10.0, got " + version + ". Check NSH_BIN and PATH.");
   }
   const args = { dev: ["dev", "--target", target], test: ["test", "Playground.test.tsx", "--target", target, "-v"],
     check: ["check"], build: ["build", "--release"] }[command];
@@ -139,7 +141,7 @@ main().catch((error) => {
   const missing = {
     gh: "Install GitHub CLI and run gh auth login to use --ci.",
     moon: "Install MoonBit or omit --moonbit.",
-    nsh: "Install NSH CLI 0.10.0 or set NSH_BIN to its executable.",
+    nsh: "Install the NSH CLI matching the selected host or set NSH_BIN to its executable.",
   };
   console.error("Playground:", error.code === "ENOENT" && missing[error.path] || error.message);
   process.exitCode = 1;

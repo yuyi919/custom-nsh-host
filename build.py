@@ -8,6 +8,7 @@ import tarfile
 import tempfile
 
 from ci.notices import notices
+from ci.upstream import NSH_VERSION
 
 ROOT = Path(__file__).resolve().parent
 
@@ -64,7 +65,10 @@ def main():
         archive.add(binary, arcname=f"{folder}/{name}")
         if args.component == "native":
             description = subprocess.check_output([binary, "--describe-custom-nsh"], timeout=30)
-            sets = json.loads(description)["sets"]
+            registry = json.loads(description)
+            if registry.get("nsh") != NSH_VERSION:
+                raise ValueError(f"Expected an NSH {NSH_VERSION} registry")
+            sets = registry["sets"]
             exports = {s["specifier"]: {e["name"] for e in s["exports"]} for s in sets}
             required = {"Fff", "QuickSearch"} if system == "windows" else {"Fff"}
             required.update({"WasmInstance", "Ghostty", "GhosttyTerminal", "GhosttyProvider",
