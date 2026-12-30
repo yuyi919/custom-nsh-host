@@ -6,6 +6,8 @@
 
 [线程与响应性](THREADING.md)说明 NSH 引擎和各后台线程的分工，包含 Wasm、终端和音频的启动测量方法。
 
+[本地检索](LOCAL-SEARCH.md)记录 SQLite FTS5、heed、hannoy 与 Roaring 的组合及复核方法。[桌面播放与窗口](PLAYBACK-AND-TRAY.md)记录 Spotify 官方入口、托盘和资源生命周期。
+
 ## WebAssembly
 
 [Wasmtime 与 Wasmi 对照](WASMTIME.md)记录了 Native 和浏览器的接口边界、MoonBit 普通模块与 GC 模块、首次编译及实例复用的成本。主分支使用 Wasmtime，早期的 [Wasmi 结果](WASM.md)用作对照。发布包的可用性见 [SDK 与宿主说明](../README.md#wasm-实验接口)。
@@ -90,4 +92,4 @@ NSH 的编译器需要知道 TSX 可导入的原生模块，实际运行的宿�
 
 早期 Linux 独立探针固定 Symphonia 0.5.5，关闭默认特性，只开 aac、isomp4、mp3、flac、ogg、vorbis。调用 get_probe 的构建耗时为 dev 6.17 秒、release 12.54 秒。未测设备输出、播放、宿主重链或 Windows 构建。Ogg 是容器，该组合不提供 Opus 解码。后续的 [AudioDeck](../native/src/audio/mod.rs) 直接使用 CPAL 0.18.2，并为 Symphonia 增加 WAV 和 PCM。解码探针不含这些集成工作。
 
-SQLite、独立 notify 监听仍是候选项。先核对现有数据层与 FFF 监听覆盖范围，再决定是否新增绑定。本文列出的候选模块均不代表已发布能力。
+SQLite 的后续接入见[本地检索](LOCAL-SEARCH.md)。独立 notify 监听仍是候选项，先核对 FFF 监听覆盖范围。本文列出的候选模块均不代表已发布能力。

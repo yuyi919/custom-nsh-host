@@ -1,0 +1,36 @@
+# 从本地文档到向量候选
+
+TASK-14 和 TASK-15 的验证以 NSH 0.11.1 为基线。实际导出始终以目标构建的 `native-modules.json` 为准。查阅 [decision-7](../backlog/decisions/decision-7%20-%20分离-SQLite-文档、heed-键值、SDR-特征与可重建向量索引.md) 和[应用接入示例](../playground/NATIVE.md)。
+
+## 数据从哪里来
+
+`Fff.search` 继续匹配文件路径。`QuickSearch` 在 Windows 上补充应用枚举和拼音匹配。它们的索引和数据库都不会喂给本地文档搜索。应用自行挑选文档并提供稳定的 u32 编号、稀疏特征及稠密向量。演示使用手写向量，无需模型、网络或全盘扫描。
+
+| 组件 | 本轮用途 | 更新时检查 |
+| --- | --- | --- |
+| [SQLite FTS5](https://sqlite.org/fts5.html#the_bm25_function) 和 [rusqlite](https://docs.rs/rusqlite/0.44.0/rusqlite/) | 持久化文档和正文索引，按 BM25 升序、文档 ID 升序取命中 | bundled 构建在各端包含 FTS5，支持 contentless_delete，写入失败时两表一并回滚 |
+| [heed](https://github.com/meilisearch/heed) | 供应用显式打开的 UTF-8 键值库，也支撑向量快照的 LMDB | 本模块使用 0.23.1。fff-search 0.12.1 仍依赖 0.22.1。两个版本绝不打开相同目录，三个锁文件中各只有一个 lmdb-master-sys |
+| [hannoy](https://github.com/nnethercott/hannoy) | 在专属临时目录中建立余弦 HNSW，按允许的文档 ID 检索 | 0.3.0 接收 `&RoaringBitmap`，候选数低于 1000 时可能线性精排。近似检索的召回率需结合真实样本测量 |
+| [roaring](https://docs.rs/roaring/0.11.5/roaring/) | 同一特征空间内的交并差、重叠及 Jaccard，另用于文档倒排表 | 0.11.5 与 hannoy 类型相容。倒序输入先排序去重，避免反复搬动容器 |
+
+[Meilisearch 的 milli 清单](https://github.com/meilisearch/meilisearch/blob/main/crates/milli/Cargo.toml)用于跟踪版本组合。此次仅接入所需的 crate。`HeedStore` 和 SQLite 独立提交。向量快照由上层按需重建，应用更新原文时应同时更换旧快照。如以后需要持久化索引或增量同步，应先定义修订号、删除及失败重放规则。
+
+## 为什么要区分两套编号
+
+SDR 的 101 代表一个活跃特征，文档 ID 101 代表某篇文档。只有先查特征对应的倒排表，才能把前者转换成后者。`searchFiltered` 先对命中任一查询特征的文档求并集，再和调用方给出的文档清单求交集。两边任一为空时返回空结果。这个清单是查询条件，应用仍要自行完成访问授权。
+
+[Playground 的五个样例](../playground/src/searchDemo.ts)刻意让语义接近的结果分属不同空间和类别。
+
+1. 输入「全文检索」。标题权重 5、正文权重 1，全文命中 1、2、4、5。单独做最近邻，第 4 篇最接近。
+2. 当前空间排除 4。特征 101 和 207 排除 5。快照在剩余文档里按距离排序，得到 2、1。
+3. 改用特征 404 得到 5，改用 500 得到空集。1 和 2 的特征重叠为 1，Jaccard 为 1/3。
+
+这是先筛选再排序。BM25 分数和余弦距离分别显示，没有把两套量纲直接相加。前置文本搜索有条数上限，向量排序只能看到传入的候选。
+
+## 复核方法
+
+- 先用 `cargo test --locked --manifest-path native/Cargo.toml --lib storage::`。五篇样例覆盖过滤，另用 1024 个有效候选验证图检索不会返回范围外文档。并发释放重开、空集、维度、重复 ID 和异常回滚也有对应测试。
+- 用 `node playground test --ci=RUN_ID --filter=HybridSearch` 验证实际宿主，确认运行编号导出四个类且测试进入命中结果分支。旧宿主只会验证降级提示。
+- 用 `python3 -m unittest ci.test_locks` 核对锁文件。升级时对照 [upstream 清单](UPSTREAM.md)以及 [构建检查](../build.py)，同时验证新生成声明和各平台许可文件。
+
+隔离实验里 SQLite trigram 能搜到「全文检索」，直接搜索「检索」没有结果。因此采用相同的写入和查询预处理，将汉字分开后交给 unicode61 并用短语匹配。单字和双字可以命中，反序短语不命中。它没有词典、同义词或自动繁简转换。上述实验验证功能边界，未测大规模吞吐和召回率。
