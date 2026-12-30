@@ -37,3 +37,20 @@ class WindowsLocks(unittest.TestCase):
                 dependencies = {dep.split()[0] for dep in ghostty["dependencies"]}
                 self.assertTrue({"nsh-core", "nsh-base", "ghostty-vt"} <= dependencies)
                 self.assertFalse({"wgpu", "portable-pty"} & dependencies)
+
+    def test_storage_uses_one_lmdb_library_and_compatible_bitmaps(self):
+        root = Path(__file__).resolve().parents[1]
+        for lock in [root / "native/Cargo.lock", *(root / "locks").glob("*.lock")]:
+            with self.subTest(lock=lock.name):
+                packages = tomllib.loads(lock.read_text(encoding="utf8"))["package"]
+                storage = {p["name"]: p for p in packages}
+                for name in ("lmdb-master-sys", "roaring", "libsqlite3-sys"):
+                    self.assertEqual(sum(p["name"] == name for p in packages), 1)
+                native = storage["baldron-nsh-native"]["dependencies"]
+                for package in ("hannoy", "roaring", "rusqlite", "heed"):
+                    self.assertIn(package, {dep.split()[0] for dep in native})
+                # A candidate bitmap can be passed by reference only if both
+                # crates use the same roaring type and heed transaction type.
+                for dep in storage["hannoy"]["dependencies"]:
+                    if dep.split()[0] in {"heed", "roaring"}:
+                        self.assertIn(dep, native)

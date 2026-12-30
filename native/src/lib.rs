@@ -8,6 +8,7 @@ use std::{sync::Mutex, time::Duration};
 mod audio;
 mod background;
 mod files;
+mod storage;
 mod terminal;
 mod wasm;
 
@@ -17,6 +18,7 @@ fn native(registry: &mut Registry) {
         .class::<audio::AudioDeck>()
         .module::<files::FileTools>();
     registry.module::<Fff>().class::<wasm::WasmInstance>();
+    storage::register(registry);
     registry
         .register::<nsh_ghostty::GhosttyProvider>()
         .register::<nsh_ghostty::GhosttyTerminal>()
