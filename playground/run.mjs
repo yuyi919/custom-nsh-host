@@ -35,7 +35,7 @@ async function released() {
   return { dir: layout.dir, label: "SDK " + json(spec).version };
 }
 
-function generate(dir, label, streamUrl, manifest) {
+function generate(dir, label, streamUrl, manifest, backend) {
   const modules = manifest.sets.map((set) => ({
     name: set.specifier, exports: set.exports.map((entry) => entry.name),
   }));
@@ -65,7 +65,7 @@ function generate(dir, label, streamUrl, manifest) {
         samples.push(name + ".set([" + bytes.subarray(i, i + 512).join(",") + "], " + i + ");");
     }
   }
-  const info = { source: label, version: manifest.nsh, platform, workspace: join(repo, "native"), modules };
+  const info = { source: label, version: manifest.nsh, platform, backend, workspace: join(repo, "native"), modules };
   const out = join(app, "generated");
   mkdirSync(out, { recursive: true });
   info.samples = join(out, "samples");
@@ -117,7 +117,7 @@ async function launch(dir, label, layout, streamUrl) {
   const version = command === "setup" ? undefined
     : execFileSync(cli, ["--version"], { cwd: app, env, encoding: "utf8" }).trim();
   checkVersions(manifest.nsh, version);
-  generate(dir, label, streamUrl, manifest);
+  generate(dir, label, streamUrl, manifest, layout.backend);
   console.log("NSH Playground ·", label, "·", platform, "· NSH", manifest.nsh);
   if (command === "setup") return;
   if (streamUrl) {

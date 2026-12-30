@@ -36,9 +36,12 @@ def smoke(root):
         archive.extractall(root / "host", filter="data")
     env = dict(os.environ, NSH_HOST_DIR=str(root / "host"), GSK_RENDERER="cairo",
                PLAYGROUND_REQUIRE_GIT="1")
-    env["PATH"] = str(install_cli(root)) + os.pathsep + env["PATH"]
+    cli = install_cli(root)
+    env["PATH"] = str(cli) + os.pathsep + env["PATH"]
     for command in ("check", "build"):
         subprocess.run(["node", "playground", command], env=env, check=True, timeout=300)
+    subprocess.run([cli / ("nsh.exe" if WINDOWS else "nsh"), "test", "Tray.test.tsx"],
+                   cwd="playground", env=env, check=True, timeout=90)
     with output(env) as settings:
         if not WINDOWS:
             subprocess.run(["cargo", "test", "--locked", "--release", "--manifest-path", "native/Cargo.toml",

@@ -246,7 +246,12 @@ test("AudioDeck controls a real file and starts HTTP playback before EOF", async
   await app.waitFor("probe-550.wav");
   await app.waitFor("0:12");
   await app.press("id:tab-icons");
+  await app.waitFor("id:icon-Rocket");
   await app.press("id:tab-audio");
+  await app.waitFor("probe-550.wav");
+  await app.waitFor("播放中");
+  await app.waitUntil(() => app.texts().some((s) => /^0:0[1-9]$/.test(s)));
+  await app.press("id:audio-stop");
   await app.waitFor("待播放");
 }, 45000);
 
@@ -409,5 +414,116 @@ studioTest(studioTitle, async () => {
   await app.waitFor("3200 Hz");
   await app.press("id:tab-icons");
   await app.press("id:tab-audio");
+  await app.waitFor("3200 Hz");
+  await app.press("id:audio-player");
   await app.waitFor("待播放");
 }, 60000);
+
+test("HybridSearch combines Chinese FTS5, SDR and vector ranking on demand", async () => {
+  const app = await desktop();
+  await app.press("id:tab-search");
+  if (!["Sdr", "SqliteStore", "HeedStore", "VectorIndex"].every((name) => native.includes(name))) {
+    await app.waitFor("当前宿主没有 混合检索");
+    await app.press("id:tab-files");
+    await app.waitFor("Fff.search");
+    return;
+  }
+  await app.waitFor("id:search-query");
+  expect(app.value("id:search-query")).toBe("全文检索");
+  expect(app.texts().some((line) => line.startsWith("向量重排"))).toBe(false);
+  await app.press("id:search-run");
+  await app.waitFor("向量重排 #2 → #1", { timeout: 15000 });
+  await app.waitFor("FTS5 命中 #1 → #2 → #4 → #5");
+  await app.waitFor("当前空间 #1 → #2 → #5");
+  await app.waitFor("hannoy 未筛选最近 #4");
+  await app.waitFor("1 / 0.333");
+  await app.press("id:search-filter-404");
+  await app.waitFor("向量重排 #5");
+  await app.press("id:search-filter-500");
+  await app.waitFor("向量重排 无匹配");
+  await app.press("id:search-filter-101");
+  await app.waitFor("向量重排 #2 → #1");
+  await app.press("id:search-query-clear");
+  await app.press("id:search-run");
+  await app.waitFor("请输入关键词再检索。");
+  expect(app.texts()).not.toContain("向量重排 #2 → #1");
+  await app.type("id:search-query", "检索");
+  await app.submit("id:search-query");
+  await app.waitFor("向量重排 #2 → #1", { timeout: 15000 });
+  await app.waitFor("heed 上次关键词「全文检索」");
+  await app.clear("id:search-query");
+  await app.type("id:search-query", "音");
+  await app.submit("id:search-query");
+  await app.waitFor("向量重排 #3", { timeout: 15000 });
+  await app.waitFor("heed 上次关键词「检索」");
+  await app.press("id:tab-icons");
+  await app.press("id:tab-search");
+  await app.waitFor("id:search-query");
+  expect(app.value("id:search-query")).toBe("全文检索");
+}, 60000);
+
+test("Spotify validates links offline and never opens on paste, submit or tab change", async () => {
+  const app = await desktop();
+  const id = "0123456789AbCdEfGhIjKl";
+  const input = "id:spotify-input";
+  const track = "https://open.spotify.com/track/" + id;
+  await app.press("id:tab-spotify");
+  await app.waitFor(input);
+  expect(app.enabled("id:spotify-open")).toBe(false);
+  expect(app.enabled("id:spotify-copy")).toBe(false);
+  for (const invalid of [
+    "https://open.spotify.com.invalid/track/" + id,
+    "https://open.spotify.com@example.invalid/track/" + id,
+    "https://open.spotify.com/foo/../track/" + id,
+    track + "/extra", "spotify:track:short", "spotify:user:" + id,
+  ]) {
+    await app.type(input, invalid);
+    await app.waitFor("无法识别，请检查 Spotify 链接或 URI 是否完整。");
+    expect(app.enabled("id:spotify-open")).toBe(false);
+    await app.clear(input);
+  }
+  await app.type(input, "https://open.spotify.com/intl-de/track/" + id + "?si=example");
+  await app.submit(input);
+  await app.waitFor("text:" + track);
+  expect(app.enabled("id:spotify-open")).toBe(true);
+  expect(app.enabled("id:spotify-copy")).toBe(true);
+  await app.press("id:spotify-input-clear");
+  expect(app.enabled("id:spotify-open")).toBe(false);
+  await app.type(input, "spotify:playlist:" + id);
+  await app.waitFor("text:https://open.spotify.com/playlist/" + id);
+  await app.press("id:tab-icons");
+  await app.press("id:tab-spotify");
+  expect(app.value(input)).toBe("");
+  expect(app.openedUrls()).toEqual([]);
+  // NSH's test agent records and handles openUrl locally, including --target.
+  await app.type(input, "spotify:track:" + id);
+  await app.press("id:spotify-open");
+  await app.waitUntil(() => app.openedUrls().length === 1);
+  expect(app.openedUrls()).toEqual([track]);
+}, 30000);
+
+test("Tray close keeps the main window mounted and exposes an explicit exit", async () => {
+  const app = await desktop();
+  await app.waitFor("id:playground-quit");
+  expect(app.enabled("id:playground-quit")).toBe(true);
+  const main = app.window("main");
+  expect(main.state()?.visible).toBe(true);
+  await main.pressClose();
+  expect(app.windowIds()).toContain("main");
+  if (host.backend === "native" && host.platform.startsWith("macos")) {
+    await app.waitUntil(() => main.state()?.visible === false);
+    expect(main.state()?.minimized).toBe(false);
+    return;
+  }
+  // Without a confirmed tray the app asks the window manager to
+  // minimize. Xvfb without a window manager cannot honor that request.
+  await app.wait(1250);
+  expect(app.windowIds()).toContain("main");
+  const state = main.state();
+  if (state?.visible && !state.minimized) {
+    console.log("Tray: no minimize acknowledgement yet, skipping the window manager assertion");
+    return;
+  }
+  expect(state?.minimized).toBe(true);
+  expect(state?.visible).toBe(false);
+}, 15000);

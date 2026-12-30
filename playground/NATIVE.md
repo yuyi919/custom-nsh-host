@@ -1,4 +1,4 @@
-# 在 NSH 里使用终端、音频和文件工具
+# 在 NSH 里使用本地数据、终端、音频和文件工具
 
 这些接口注册在 `baldron-nsh-native`。先按[启动说明](README.md)选择 Native，检查「宿主信息」。开发分支可在仓库根目录运行 `node playground setup --ci=RUN_ID`，从对应宿主生成 `playground/node_modules/baldron-nsh-native/index.d.ts`。类型声明来自该平台的 `native-modules.json`。按其中的 `nsh` 字段选择相同版本的官方 CLI。切换版本或清理依赖后重新生成，旧版宿主可能只支持其中一部分。
 
@@ -10,6 +10,7 @@
 
 | 操作 | 应用授权与运行条件 |
 | --- | --- |
+| SQLite、heed、向量索引 | `fs.read` 和 `fs.write` 均包含 `${dataDir}/baldron-search`。SDR 运算无需文件授权 |
 | 显示终端、解析控制序列 | 无需进程授权。处理外部输出时关闭终端剪贴板读写 |
 | 打开本地 Shell | `process.execute` 包含 Windows 的 `cmd.exe` 或 Unix 的 `/bin/sh`。启动后用户可执行本机命令 |
 | 本地音频 | `audio` 和源文件的 `fs.read`。需要可用的系统默认输出设备 |
@@ -17,6 +18,58 @@
 | 浏览、预览、分析与校验 | 对应目录或文件的 `fs.read`。列出用户常用位置另需 `homeDir` |
 | Git 状态 | 可读取的仓库路径，`process.execute` 含 `git`，系统装有 Git |
 | 导出 | `fs.write` 允许 `${dataDir}/exports`。复制和归档另需读取源文件，校验导出的结果也需要读取权限 |
+
+## SQLite、键值和混合检索
+
+[混合检索示例](src/searchDemo.ts)会先检测四个类是否可用。只需要全文搜索时可以直接使用 `SqliteStore`。两个持久化库和临时向量索引都需要显式授权。已有其它路径时合并到原有列表。
+
+```json
+{
+  "capabilities": {
+    "fs": {
+      "read": ["${dataDir}/baldron-search"],
+      "write": ["${dataDir}/baldron-search"]
+    }
+  }
+}
+```
+
+```tsx
+import { HeedStore, Sdr, SqliteStore, VectorIndex } from "baldron-nsh-native";
+
+export async function example() {
+  const owned: { dispose(): void }[] = [];
+  function keep<T extends { dispose(): void }>(item: T) {
+    owned.push(item);
+    return item;
+  }
+  try {
+    const docs = keep(await SqliteStore.open("articles"));
+    await docs.put(42, "全文检索", "中文与 SQLite");
+    const hits = await docs.search("检索", 10);
+    const kv = keep(await HeedStore.open("preferences"));
+    await kv.put("sort", "distance");
+
+    const tags = keep(await Sdr.create(512, [101, 207]));
+    const wanted = keep(await Sdr.create(512, [101, 311]));
+    const similarity = await tags.jaccard(wanted);
+    const index = keep(await VectorIndex.create(3, 512));
+    await index.add(42, [0.9, 0.1, 0], tags);
+    await index.build();
+    const ranked = await index.searchFiltered([1, 0, 0], 5, hits.map(hit => hit.id), wanted);
+    return { similarity, ranked, sort: await kv.get("sort") };
+  } finally {
+    for (const handle of owned.reverse()) handle.dispose();
+  }
+}
+```
+
+- **命名与生命周期**。库名以小写字母开头，最多 32 个小写字母、数字或连字符。以本机应用目录为根，使用 `db-库名` 子目录。只在本地文件系统使用，不要在库打开时移动、同步或改写数据库、日志和锁文件。持久化值由应用自己维护。释放句柄不会删除持久化数据。
+- **文档**。`put(id, title, body)` 用同一个事务更新文档和全文索引。`get(id)` 返回原文或空值，`remove(id)` 返回是否已删除。`search(query, limit)` 匹配字面短语，返回 `{ id, title, score }[]`，BM25 越低越相关。同分按 ID 升序。标题、正文、查询上限分别为 4 KiB、1 MiB、1 KiB，返回上限为 1 至 100。中文按字切分，英文按词切分。接口只开放规定的操作，应用无需拼接 SQL。
+- **键值**。`HeedStore` 的 `put/get/remove` 接收 UTF-8 字符串。键为 1 至 480 字节，值最大 1 MiB。缺失返回空值，空串是有效值。每个库的 LMDB 映射为 64 MiB，空间还包括页表及索引。
+- **特征**。`Sdr.create(width, indices)` 使用从零开始的特征编号。位置必须小于宽度，重复位只算一次，输入和结果各最多 65,536 个位置。`width` 和 `count` 可同步读取。`overlap` 返回共同激活位数，`jaccard` 在两个空集时返回空值。`intersect/union/difference` 返回独立新引用。只比较相同宽度、同一特征编码的 SDR。
+- **向量**。`VectorIndex.create(dimensions, width)` 接收稠密维度和 SDR 宽度。逐个等待 `add`，使用不重复的 u32 文档 ID、有限非零向量及相同宽度的特征引用。`build()` 一次封存，换数据时建立新快照。`search(vector, limit)` 搜全库，`searchFiltered` 只搜索清单内且至少命中一个特征的文档。空清单或无激活位返回空数组。结果含 `id` 和 `distance`，距离越低越近。应用提供向量，不自动产生嵌入或扫描目录。
+- **容量与线程**。每个快照最多 16,384 篇文档、每篇 1 至 4,096 维，合计最多 4,194,304 个浮点数和 524,288 个活跃特征。候选清单最多 16,384 项，每次返回 1 至 100 项。每次只允许一次建图，普通后台操作最多并行 4 项。HeedStore 和 VectorIndex 共用 32 个存活及待释放句柄配额。请等待前一个操作结束，处理忙碌或超限错误，在卸载和主动结束时调用 `dispose()`。会话快照释放时会清除其临时目录；异常中止时可能留下临时文件。
 
 ## Ghostty 终端
 

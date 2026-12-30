@@ -23,7 +23,7 @@ Linux CI 使用 Ubuntu 24.04 x64。0.11.1 的 Native 二进制引用的最高非
 node playground --ci=RUN_ID
 ```
 
-把 `RUN_ID` 换成[一次构建](https://github.com/yuyi919/custom-nsh-host/actions/workflows/hosts.yml)的数字编号。试用分支上的终端、音频和文件工具，选同一分支已上传 Native 的运行。只需跟随主分支时用 `node playground --ci`，它选择 main 上当前平台最近可用的 Native，版本可能与开发分支不同。启动后在「宿主信息」核对来源和导出。
+把 `RUN_ID` 换成[一次构建](https://github.com/yuyi919/custom-nsh-host/actions/workflows/hosts.yml)的数字编号。试用分支上的检索、终端、音频和文件工具，选同一分支已上传 Native 的运行。只需跟随主分支时用 `node playground --ci`，它选择 main 上当前平台最近可用的 Native，版本可能与开发分支不同。启动后在「宿主信息」核对来源和导出。
 
 **只用已发布的预构建**，无需登录 GitHub。
 
@@ -41,9 +41,11 @@ node playground
 | --- | --- | --- |
 | 图标工坊 | 搜索 `star`，选中图标，调节尺寸、线宽、颜色并复制 TSX | 预览和代码同步更新，剪贴板中还包含两个 import |
 | 文件搜索 | 在默认的 [native](../native) 目录点 `lib.rs`，或输入自己的目录绝对路径和关键词 | Fff 返回相对路径和耗时，可复制完整路径。首次提交建立目录索引，查询新目录时替换旧索引 |
+| 混合检索 | 点「运行检索」后切换特征 | 对比全文命中、工作区过滤与向量排序 |
 | Wasm 实验 | 选地址 0x07，调用两次 inc。再写入 255，调用 inc。运行 GC 探针 | 内存从 40 增至 42，255 回绕为 0。GC 探针通过结构体和函数引用返回输入的 i32 |
 | Ghostty 终端 | 先在预览模式输入中文，读取屏幕、重置。点「启动本地 Shell」再输入 `echo hello` | 原生组件解析控制序列。Shell 使用 Windows 的 cmd.exe 或 Unix 的 /bin/sh，结束会话或切走标签时关闭 PTY |
-| 音频播放 | 点「测试音 A」，暂停、定位、继续、调音量，切换「测试音 B」 | 看输出峰值和输出时钟。停止或切走标签会释放设备 |
+| 音频播放 | 点「测试音 A」，暂停、定位、继续、调音量，切换「测试音 B」 | 看输出峰值和输出时钟。切页后继续播放，点停止释放设备 |
+| Spotify | 粘贴 Spotify 分享链接或 URI，确认后点打开 | 官方客户端或浏览器接管播放 |
 | 文件工具 | 点「示例目录」预览图像或表格，选「项目目录」查看 Git 状态、空间分析 | 按需读取目录和元数据，也能计算摘要、导出新文件、验证 ZIP |
 | 宿主信息 | 查看构建来源、注册表和功能状态，复制诊断 | 可以核实本次真正选中的宿主。诊断不会包含搜索内容和工作区路径 |
 
@@ -52,6 +54,24 @@ Windows 构建提供 QuickSearch 时，文件搜索会多出两个选项。用�
 终端页需要包含 `GhosttyTerminal` 的 Native 构建。预览不执行命令。Playground 的 `process.execute` 显式允许启动系统 Shell，启动后输入的内容具有本地用户的执行权限，请只运行可信命令。自有应用若只需显示终端，可单独使用 `GhosttySession` 或 `GhosttyTerminal`，不必授予 Shell 权限。
 
 ![Ghostty 原生终端的中文、颜色与光标预览](images/terminal.png)
+
+### 混合检索
+
+选择带有 `SqliteStore`、`HeedStore`、`Sdr` 和 `VectorIndex` 的 Native 构建。在「混合检索」点「运行检索」。示例会写入五篇本地文档并保存上一次提交的关键词。输入「全文检索」或「检索」时，未筛选的最近邻为 4。限定工作区和特征后，向量重排得到 2、1。换成特征 404 看第 5 篇，换成 500 看空集。输入「音」试单字搜索。示例向量是固定数字，计算在本机进行。见[应用示例](NATIVE.md)和[验证记录](../research/LOCAL-SEARCH.md)。
+
+### 关闭窗口和退出
+
+首次进入「音频播放」后，同一播放器会保留到窗口真正卸载或退出应用。切换到其他标签、隐藏窗口和最小化不会中断播放。点停止可单独释放当前音频输出。
+
+- Windows 和 Linux Native 首次使用时，先点一次托盘图标或菜单里的「显示窗口」，让应用确认托盘可用。之后关窗就会隐藏，点击图标或「显示窗口」可恢复。macOS Native 另有 Dock 的重新唤起入口。
+- 托盘未确认时，关闭按钮会请求最小化到任务栏。Linux 桌面需要 StatusNotifierItem 支持，GNOME 可能需要 AppIndicator 扩展。缺少窗口管理器时，最小化可能没有效果。GPUI 后端也采用最小化策略，本仓启动器当前使用 Native。
+- 需要结束后台进程时，选托盘菜单「退出」或侧栏的「退出应用」。窄窗口下侧栏只显示电源图标。`nsh dev` 的开发服务器由启动它的终端管理。
+
+### Spotify
+
+在独立页面粘贴 `https://open.spotify.com/…` 分享链接或 `spotify:track:…` 等 URI。支持歌曲、专辑、歌手、歌单、节目和单集。核对去掉分享参数的预览，再点打开按钮。由系统浏览器或 Spotify 客户端处理登录、播放和订阅条件，失败时可以复制链接。
+
+本入口没有窗口内 Spotify 解码或设备控制。切换标签或按回车不打开链接。它与 `AudioDeck` 分开，不提供 Spotify 混音或交叉渐隐。详情见[官方播放边界与窗口策略](../research/PLAYBACK-AND-TRAY.md)。
 
 ### 播放文件和直链
 
@@ -71,7 +91,7 @@ node playground --ci=RUN_ID --stream-demo
 
 1. 点「测试音 A」，打开「循环与切换」。使用默认的 2 到 4 秒区间，点「循环 A–B」，观察回绕次数。也可以用「取当前」定位边界或选「整曲循环」。
 2. 点「预载 B」，等到「下一首已就绪」。调节重叠时长后点「立即切换」，或者先「退出循环」等待自动衔接。设为 0 秒可听到直接拼接的效果。
-3. 进入「混音台」切换「柔和」「空间」预设，调节声像、宽度、低通、延迟、反馈和效果量。此处也适用于长文件和在线流。切换三个播放面板会保留播放，离开「音频播放」会释放设备。
+3. 进入「混音台」切换「柔和」「空间」预设，调节声像、宽度、低通、延迟、反馈和效果量。此处也适用于长文件和在线流。切换三个播放面板或其他标签会保留播放。
 
 ![混音台的双声道效果和六个参数](images/mixer.png)
 
@@ -83,7 +103,7 @@ node playground --ci=RUN_ID --stream-demo
 
 ### 本地权限
 
-[示例配置](nsh.json)允许音频、剪贴板、系统位置、全盘读取、写入 `${dataDir}/exports`、对任意站点的 HTTP(S) GET，以及运行系统 Shell 和 Git。只在可信环境使用。Shell 中的命令具有当前用户权限。接入自有应用时按[模块说明](NATIVE.md)缩小授权。
+[示例配置](nsh.json)允许音频、剪贴板、窗口和托盘管理、系统打开 HTTPS 链接、系统位置、全盘读取、写入 `${dataDir}/exports` 和 `${dataDir}/baldron-search`、对任意站点的 HTTP(S) GET，以及运行系统 Shell 和 Git。只在可信环境使用。Shell 中的命令具有当前用户权限。接入自有应用时按[模块说明](NATIVE.md)缩小授权。
 
 ### 试用 MoonBit 解析器
 
@@ -127,6 +147,8 @@ node --test playground/ci.test.mjs
 ```
 
 前四个命令依次准备宿主和绑定、检查类型、在真实桌面窗口运行交互测试、生成本地应用包。可加 `--moonbit`。去掉 `--ci=RUN_ID` 会使用指定的 `NSH_HOST_DIR` 或锁定的预发布。测试需要图形会话，Linux 无头环境可用 Xvfb。Windows 用例会主动搜索一次 Command Prompt，确认仅在提交查询后加载应用列表，全程不启动任何匹配项。最后一项测试产物选择、校验和版本配对，无需桌面。应用包包含示例目录的本机路径，仅用于开发。
+
+从仓库根运行 `node playground test --ci=RUN_ID --filter=HybridSearch` 可单测混合检索。也可按 `Spotify` 或 `Tray` 筛选。Spotify 测试由 NSH 测试代理拦截系统打开请求，不连接真实服务。进入 `playground` 运行 `nsh test Tray.test.tsx` 可模拟三种桌面系统的关闭、唤起和退出。真实托盘仍需通过桌面图标检查。
 
 音频窗口测试通过本机临时 HTTP 服务验证响应结束前已播放。可单独运行 `node playground test --ci=RUN_ID --filter=AudioDeck` 或 `--filter=AudioStudio`。设 `PLAYGROUND_REQUIRE_AUDIO=1` 会将缺少输出设备视为失败。设 `PLAYGROUND_REQUIRE_GIT=1` 会要求 Git 能识别当前仓库。旧宿主会验证缺失时的提示。缺少文件导出或全部音频能力时，对应的进阶测试会报告跳过。仅有基础播放的版本还会验证混音和切换面板隐藏。
 

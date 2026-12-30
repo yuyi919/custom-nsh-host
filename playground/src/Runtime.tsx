@@ -1,6 +1,7 @@
 import { locale, pixelRatio, platform, Text, View, windowSize } from "nsh";
 import { Icon } from "nsh-icon";
 import { Headphones, Blocks, Braces, Check, CircleAlert, Files, FolderSearch, LayoutGrid, Monitor, Package, Search, Terminal } from "nsh-icon-lucide";
+import { hasSearch } from "./searchDemo";
 import { tools } from "./tools";
 import { hasAudio } from "./Audio";
 import { hasGhostty } from "./Terminal";
@@ -23,6 +24,7 @@ function details() {
 export function Runtime() {
   const capabilities = [
     { title: "Fff", description: "工作区文件匹配", icon: FolderSearch, active: hasFff },
+    { title: "混合检索", description: "SQLite、heed、向量索引与 SDR", icon: Search, active: hasSearch },
     { title: "Icon · Lucide", description: "原生 SVG 渲染", icon: LayoutGrid, active: !!Icon && !!Blocks },
     { title: "Ghostty", description: "原生终端与本地会话", icon: Terminal, active: hasGhostty },
     { title: "AudioDeck", description: host.advancedAudio ? "流媒体、循环、切换与混音" : "本地音频与在线流媒体", icon: Headphones, active: hasAudio },

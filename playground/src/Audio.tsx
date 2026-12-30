@@ -1,4 +1,5 @@
 import { cleanup, signal, Text, View } from "nsh";
+import { Application } from "nsh/desktop";
 import { Range, Playback, Studio, type Advanced, type Controls } from "./AudioControls";
 import { AudioLines, Disc3, FileAudio, Headphones, Link, Pause, Play, Radio, Repeat, SkipBack, SkipForward, SlidersHorizontal, Square, Volume2 } from "nsh-icon-lucide";
 import * as Native from "baldron-nsh-native";
@@ -100,11 +101,14 @@ export function Audio() {
   const opening = signal(false);
   let request = 0;
   let closed = false;
-  cleanup(() => {
+  function release() {
+    if (closed) return;
     closed = true;
     clearInterval(timer);
     deck.dispose();
-  });
+  }
+  cleanup(Application.on("quit", release));
+  cleanup(release);
   function command(action: () => void) {
     try {
       problem.set("");
@@ -195,7 +199,7 @@ export function Audio() {
 
   return (
     <View onFileDrop={({ uris }) => drop(uris)}>
-      <Header title="音频播放" detail="试听本地文件或在线直链，离开此页会释放设备。">
+      <Header title="音频播放" detail="播放本地文件或在线直链。切换页面、隐藏或最小化窗口后仍会继续播放。">
         <View style={{ ...row, gap: 8 }}>
           <Button id="audio-demo" text="测试音 A" icon={AudioLines} onPress={() => sample(0)} />
           <Button id="audio-demo-b" text="测试音 B" onPress={() => sample(1)} />

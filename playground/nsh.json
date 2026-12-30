@@ -5,11 +5,17 @@
   "build": 1,
   "entry": "App.tsx",
   "appearance": "light",
+  "singleInstance": true,
   "capabilities": {
+    "application": true,
+    "openUrl": { "schemes": ["https"] },
     "clipboard": true,
     "audio": true,
     "homeDir": true,
-    "fs": { "read": ["/"], "write": ["${dataDir}/exports"] },
+    "fs": {
+      "read": ["/", "${dataDir}/baldron-search"],
+      "write": ["${dataDir}/exports", "${dataDir}/baldron-search"]
+    },
     "network": { "http": [{ "host": "*", "methods": ["GET"], "schemes": ["http", "https"] }] },
     "process": { "execute": ["/bin/sh", "cmd.exe", "git"] },
     "windows": { "kinds": ["normal"] }
