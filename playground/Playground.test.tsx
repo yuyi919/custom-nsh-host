@@ -184,6 +184,13 @@ test("Ghostty renders the actual VT, then starts and disposes a shell on demand"
   await app.waitFor("预览模式");
 }, 45000);
 
+test("AudioDeck cancels same-turn play requests before opening a device", async () => {
+  if (!host.asyncAudio) return;
+  const app = await open("./AudioStartProbe.tsx", { width: 640, height: 400 });
+  await app.waitUntil(() => app.texts().some((s) => s === "cancelled" || s.startsWith("error ")));
+  expect(app.texts()).toContain("cancelled");
+}, 15000);
+
 test("AudioDeck controls a real file and starts HTTP playback before EOF", async () => {
   // NSH blocks all sockets by default. Use only the launcher's loopback server.
   const app = await open("./App.tsx", { width: 1160, height: 790, network: "live" });
@@ -218,6 +225,13 @@ test("AudioDeck controls a real file and starts HTTP playback before EOF", async
   await app.waitUntil(() => app.texts().some((s) => /^0:0[5-9]$/.test(s)));
   await app.press("id:audio-toggle");
   await app.waitFor("播放中");
+  await app.press("id:audio-stop");
+  await app.waitFor("待播放");
+  await app.press("id:audio-sequential");
+  await app.press("id:audio-start");
+  await app.waitFor("播放中");
+  await app.waitUntil(() => app.texts().some((s) => s.includes("缓冲 ") && s.includes("kHz")));
+  await app.waitUntil(() => app.texts().some((s) => /^0:0[1-9]$/.test(s)));
   await app.press("id:audio-stop");
   await app.waitFor("待播放");
   await app.press("id:audio-url");

@@ -8,6 +8,7 @@ use wasmtime::{
 const FUEL: u64 = 5_000_000;
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 const MAX_MEMORY: usize = 64 * 1024 * 1024;
+static COMPILATIONS: crate::background::Limit = crate::background::Limit::new("Wasm", 2);
 
 // Share the compiler, never the store. Each constructor still validates and compiles its own bytes.
 static ENGINE: LazyLock<Result<Engine, String>> = LazyLock::new(|| {
@@ -46,7 +47,12 @@ impl WasmInstance {
 
 #[class]
 impl WasmInstance {
-    /// Instantiate trusted Wasm bytes without host imports.
+    /// Compile and instantiate trusted bytes on a worker, including any start function.
+    pub async fn instantiate(bytes: Vec<u8>) -> Result<Self, String> {
+        COMPILATIONS.run(move || Self::new(bytes)).await
+    }
+
+    /// Instantiate synchronously. Prefer WasmInstance.instantiate on interactive paths.
     pub fn new(bytes: Vec<u8>) -> Result<Self, String> {
         if bytes.len() > MAX_BYTES {
             return Err(error("module exceeds 8 MiB"));
@@ -168,6 +174,7 @@ mod tests {
 fn registry_declarations() {
     let json = crate::describe_host(&[crate::registry()]);
     assert!(json.contains("class WasmInstance"));
+    assert!(json.contains("static instantiate(bytes: Uint8Array): Promise<WasmInstance>"));
     assert!(json.contains("constructor(bytes: Uint8Array)"));
     assert!(json.contains("read(offset: number, length: number): Uint8Array"));
     assert!(json.contains("dispose(): void"));
@@ -190,6 +197,21 @@ fn rejects_imports_oversized_memory_and_runaway_start() {
     let infinite = b"\0asm\x01\0\0\0\x01\x04\x01\x60\0\0\x03\x02\x01\0\x08\x01\0\x0a\x09\x01\x07\0\x03\x40\x0c\0\x0b\x0b";
     let err = WasmInstance::new(infinite.to_vec()).err().unwrap();
     assert!(err.contains("fuel"), "{err}");
+}
+
+#[test]
+fn background_instance_retains_its_store_and_surfaces_errors() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        assert!(WasmInstance::instantiate(vec![0]).await.is_err());
+        let bytes = include_bytes!("../tests/fixtures/counter.wasm");
+        let mut vm = WasmInstance::instantiate(bytes.to_vec()).await.unwrap();
+        vm.write(7, vec![41]).unwrap();
+        assert_eq!(vm.invoke("inc".into(), vec![7.]).unwrap(), Some(42.));
+        assert_eq!(vm.read(7, 1).unwrap(), [42]);
+    });
 }
 
 #[test]

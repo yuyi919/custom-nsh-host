@@ -36,25 +36,28 @@ export function visibleText(chunks: Uint8Array[]) {
 }
 ```
 
-[Terminal.tsx](src/Terminal.tsx) 用 `GhosttyTerminal` 绘制窗口。预览模式只写入终端。点击启动后才构造 `new LocalPty(cols, rows)`，把 `onData` 交给 `pty.write`，将 `pty.read()` 的原始字节交给组件引用的 `writeRaw`。网格变化时同步 `resize`。组件的 `clipboardRead` 和 `clipboardWrite` 均关闭。
+[Terminal.tsx](src/Terminal.tsx) 用 `GhosttyTerminal` 绘制窗口。预览模式只写入终端。点击启动后才调用 `await LocalPty.open(cols, rows)`，把 `onData` 交给 `pty.write`，将 `pty.read()` 的原始字节交给组件引用的 `writeRaw`。网格变化时同步 `resize`。组件的 `clipboardRead` 和 `clipboardWrite` 均关闭。
 
+- 每次只发起一次启动。在等待期间关闭页面，返回的 PTY 仍需立即 `dispose()`。启动期间窗口尺寸变化，拿到会话时按最新网格调用 `resize`。旧宿主的 `new LocalPty(cols, rows)` 会同步启动 Shell。
 - 尺寸为 1–1000 列、1–500 行。单次输入最多 16 KiB，队列满时调用报错。单次读取最多 32 KiB，空数组表示当前没有待取数据。
 - 子进程自然退出后继续排空尾部。检查 `isAlive()` 和 `isDrained()`，在进程退出后最多为尾部等 2 秒。切换标签或手动结束时释放 PTY。
 - 显示使用 NSH Canvas 和 richerfu 的 Ghostty 组件，PTY 由宿主管理。版本适配与选型见 [ADR 5](../backlog/decisions/decision-5%20-%20在-NSH-0.11.1-上复用-Ghostty-的已发布源码.md)。
 
 ## AudioDeck
 
-在用户发起播放时调用 `playFile`、`streamFile` 或 `playUrl`。三者都会替换当前音源。命令可能同步失败，解码或网络错误也可能稍后出现在 `status().error`。在 UI 定时器中读取状态即可，循环和切换由宿主的采样时钟驱动。
+在用户发起播放时使用下表的异步入口。它们在引擎线程检查权限和本地路径，需要设备时在后台打开。`await` 成功表示已提交解码请求，听到声音还要等解码和缓冲。请求失败会拒绝 Promise，后续解码或网络错误见 `status().error`。在 UI 定时器中读取状态即可，循环和切换由宿主的采样时钟驱动。
+
+新请求、`stop()` 或 `dispose()` 可以让尚未提交的请求失效。捕获被取消的 Promise，以最后一次操作为准显示标题或错误。控制音量、暂停、读取状态和停止仍可同步调用。旧宿主支持的 `playFile`、`streamFile`、`playUrl` 保留同步打开设备的行为。[Audio.tsx](src/Audio.tsx) 展示了如何检查方法、兼容旧宿主和处理切页。
 
 ```ts
 import { AudioDeck } from "baldron-nsh-native";
 
-export function playLocalPair(first: string, next: string) {
+export async function playLocalPair(first: string, next: string) {
   const deck = new AudioDeck();
   try {
     deck.setVolume(0.6);
     deck.setCrossfade(1.5);
-    deck.playFile(first);
+    await deck.playFileAsync(first);
     let queued = false;
     return {
       deck,
@@ -74,13 +77,13 @@ export function playLocalPair(first: string, next: string) {
 }
 ```
 
-调用方在页面的状态定时器中调用返回对象的 `poll()`，并捕获预载请求的同步错误。`playFile` 返回时解码可能还在进行，首次读到 `seekable` 后才能调用 `queueFile`。页面关闭时执行 `deck.dispose()`。播放中可用 `pause()`、`resume()` 或 `stop()`。`stop()` 取消当前及预载解码、释放输出，实例可以重新使用。已结束的完整本地素材可用 `resume()` 重播，顺序音源需重新打开。
+调用方用 `await playLocalPair(first, next)` 取得播放器，在页面的状态定时器中调用返回对象的 `poll()`，并捕获预载请求的同步错误。`playFileAsync` 完成时解码可能还在进行，首次读到 `seekable` 后才能调用 `queueFile`。页面关闭时执行 `deck.dispose()`。如果播放器在页面关闭后才返回，立即释放它。播放中可用 `pause()`、`resume()` 或 `stop()`。`stop()` 取消当前及预载解码、释放输出，实例可以重新使用。已结束的完整本地素材可用 `resume()` 重播，顺序音源需重新打开。
 
 | 入口 | 使用场景 | 限制 |
 | --- | --- | --- |
-| `playFile(path)` | 完整解码后播放，适合定位、循环和预载 | 每首上限 256 MiB 双声道 f32 PCM。48 kHz 约 11 分 39 秒。同时持有两首时 PCM 合计可达 512 MiB |
-| `streamFile(path)` | 本地较长录音，按需解码 | 不支持定位、循环和预载 |
-| `playUrl(url)` | HTTP 或 HTTPS 直链，响应未结束即可播放 | 仅顺序读取。拒绝嵌入凭据和重定向。未提供 HLS、DASH、DRM、在线 MP4 和自动重连 |
+| `playFileAsync(path)` | 完整解码后播放，适合定位、循环和预载 | 每首上限 256 MiB 双声道 f32 PCM。48 kHz 约 11 分 39 秒。同时持有两首时 PCM 合计可达 512 MiB |
+| `streamFileAsync(path)` | 本地较长录音，按需解码 | 不支持定位、循环和预载 |
+| `playUrlAsync(url)` | HTTP 或 HTTPS 直链，响应未结束即可播放 | 仅顺序读取。拒绝嵌入凭据和重定向。未提供 HLS、DASH、DRM、在线 MP4 和自动重连 |
 
 本地覆盖 PCM WAV、MP3、FLAC、Ogg Vorbis、ADTS AAC 和 AAC M4A。Ogg Opus 未启用。在线需使用可顺序解析的音频流，在本机用 HTTP 分块传输测试 WAV、MP3、FLAC、ADTS AAC 和 Ogg Vorbis，另用 HTTPS 测试 WAV。压缩流使用无扩展名的地址，在收到最后四分之一数据前已开始解码。DNS、连接、接收响应及单次网络读写各有 5 秒超时。解码工作线程全进程最多 6 个，停止后的在途读取可能等到返回或超时才释放名额。
 

@@ -65,9 +65,9 @@ function Memory() {
       refresh("write(7, [40])  →  0x28");
       ready.set(true);
     } catch (e) {
-      error.set(String(e));
+      if (!closed) error.set(String(e));
     } finally {
-      busy.set(false);
+      if (!closed) busy.set(false);
     }
   }
   function change(write: boolean) {
@@ -137,25 +137,29 @@ function GcProbe() {
   const result = signal("");
   const error = signal("");
   const busy = signal(false);
+  let closed = false;
+  cleanup(() => { closed = true; });
   async function run() {
-    if (busy()) return;
+    if (busy() || closed) return;
     error.set("");
     result.set("");
-    const x = Number(value());
-    if (!/^-?\d+$/.test(value()) || x < -2147483648 || x > 2147483647)
+    const input = value();
+    const x = Number(input);
+    if (!/^-?\d+$/.test(input) || x < -2147483648 || x > 2147483647)
       return error.set("请输入有效的 32 位有符号整数。");
     let vm: WasmHandle | undefined;
     busy.set(true);
     try {
       vm = await instantiateWasm(gc, nativeModule);
+      if (closed || input !== value()) return;
       const y = vm.call("compute", x);
       if (y !== x) throw Error("WasmGC 回读结果不一致");
       result.set(`compute(${x}) → ${y}`);
     } catch (e) {
-      error.set(String(e).includes("gc proposal") ? "当前引擎不支持 WasmGC。" : String(e));
+      if (!closed && input === value()) error.set(String(e).includes("gc proposal") ? "当前引擎不支持 WasmGC。" : String(e));
     } finally {
       vm?.dispose();
-      busy.set(false);
+      if (!closed) busy.set(false);
     }
   }
   return (
@@ -203,13 +207,14 @@ function Parser() {
     info.set("");
   }
   async function parse() {
-    if (busy()) return;
+    if (closed || busy()) return;
+    const expression = source();
     busy.set(true);
     error.set("");
     output.set("");
     info.set("");
     try {
-      const data = new TextEncoder().encode(source());
+      const data = new TextEncoder().encode(expression);
       if (data.length > 4096) throw Error("表达式不能超过 4096 字节。");
       const start = performance.now();
       const loaded = !!vm;
@@ -218,6 +223,7 @@ function Parser() {
         if (closed) return next.dispose();
         vm = next;
       }
+      if (expression !== source()) return;
       const ptr = vm.call("prepare")!;
       if (ptr < 0) throw Error("无法分配输入内存。");
       vm.write(ptr, data);
@@ -227,9 +233,9 @@ function Parser() {
       info.set(`${loaded ? "复用实例" : "首次加载"} · ${(performance.now() - start).toFixed(2)} ms · ${length} B`);
       output.set(JSON.stringify(tree, null, 2));
     } catch (e) {
-      error.set(String(e));
+      if (!closed && expression === source()) error.set(String(e));
     } finally {
-      busy.set(false);
+      if (!closed) busy.set(false);
     }
   }
   return (

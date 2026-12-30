@@ -26,8 +26,8 @@ node playground --ci=RUN_ID
 
 用包含对应导出的 Native 构建运行 [Playground](playground/README.md)。能力由所选二进制的 `native-modules.json` 决定。上面的 `0.0.3-dev.50217152568` 尚未包含以下功能。具体接口、授权和资源上限见[原生模块使用说明](playground/NATIVE.md)。
 
-- `baldron-nsh-native` 提供 Ghostty 原生组件、离屏 VT 和显式授权的 `LocalPty`。只显示终端时无需启动 Shell。参考 [Terminal.tsx](playground/src/Terminal.tsx)。
-- `AudioDeck` 按需使用 Symphonia 解码、CPAL 输出，分别用 `playFile`、`streamFile`、`playUrl` 打开完整本地素材、长录音和 HTTP(S) 音频流。本地完整解码后支持整曲与区间循环、预载和等功率交叉渐隐。三种音源均可调声像、声场宽度、低通和延迟。结束时调用 `dispose()`。参考 [Audio.tsx](playground/src/Audio.tsx)。
+- `baldron-nsh-native` 提供 Ghostty 原生组件、离屏 VT 和显式授权的 `LocalPty`。只显示终端时无需启动 Shell。用户请求本地会话后用 `await LocalPty.open(cols, rows)` 在后台启动。参考 [Terminal.tsx](playground/src/Terminal.tsx)。
+- `AudioDeck` 按需使用 Symphonia 解码、CPAL 输出，分别用 `await deck.playFileAsync(path)`、`await deck.streamFileAsync(path)`、`await deck.playUrlAsync(url)` 打开完整本地素材、长录音和 HTTP(S) 音频流。本地完整解码后支持整曲与区间循环、预载和等功率交叉渐隐。三种音源均可调声像、声场宽度、低通和延迟。结束时调用 `dispose()`。参考 [Audio.tsx](playground/src/Audio.tsx)。
 - `FileTools` 提供系统位置、目录分页与自然排序、Git 状态、空间分析、多格式预览、摘要和 ZIP 校验。新建、复制和归档只写入应用导出目录，重名会失败。参考 [Workbench.tsx](playground/src/Workbench.tsx)。
 - [上游版本与接入边界](research/NATIVE-MODULES.md)记录了选型依据。构建时通过 Zig 0.17.x 编译 libghostty-vt，使用预构建产物不需要安装 Zig。
 
@@ -54,7 +54,8 @@ async function increment(bytes: Uint8Array) {
 - Web 使用浏览器内置引擎，不调用原生注册表。普通浏览器项目可以省略第二个参数。NSH Native 通过 `nativeModule("baldron-nsh-native")` 使用 Wasmtime 51.0.2。进程复用引擎，每次构造都会重新编译，实例独立持有状态。释放后再次调用会报错。
 - 模块内部可用 SIMD、函数引用和 WasmGC。MoonBit 的普通 `wasm` 可兼容[上一版 Wasmi 实验](research/WASM.md)。使用 `wasm-gc` 时还需确认浏览器支持，GC 对象保留在模块内部。见[两种宿主的实测与复现](research/WASMTIME.md)。
 - 共同接口面向无 imports 的核心 Wasm。使用 i32、f32、f64 参数，允许无返回值或一个数值结果。读写要求模块导出名为 `memory` 的线性内存，按字节寻址并复制。暂不提供 WASI、JS 回调、i64、多返回值和 wasm-bindgen 胶水层。模块和单次读写分别限制为 8 MiB。
-- 仅运行可信的小型计算模块。调用同步执行，长任务会阻塞 UI。原生每实例最多一张 65,536 项表。一个线性内存和独立的 GC 堆各有 64 MiB 上限，编译器、机器码和宿主开销另计。启动函数及每次调用分别有 500 万 Wasmtime fuel，编译期间不计 fuel。浏览器遵循自身资源限制，没有等价的 fuel 保护。不要把此接口用作不可信代码的隔离工作区。
+- `await instantiateWasm(bytes, nativeModule)` 在支持 `WasmInstance.instantiate` 的 Native 上把编译和启动函数交给工作线程。旧宿主回退到同步构造器。Web 继续使用浏览器的异步编译和实例化。复用实例能省去重复编译。具体测量和各模块分工见[线程与响应性](research/THREADING.md)。
+- 仅运行可信的小型计算模块。实例的 `call`、`read`、`write` 同步执行，长计算或大块复制仍可能拖慢交互。原生每实例最多一张 65,536 项表。一个线性内存和独立的 GC 堆各有 64 MiB 上限，编译器、机器码和宿主开销另计。启动函数及每次调用分别有 500 万 Wasmtime fuel，编译期间不计 fuel。浏览器遵循自身资源限制，没有等价的 fuel 保护。不要把此接口用作不可信代码的隔离工作区。
 - 使用与宿主配套的官方 CLI（本分支为 NSH 0.11.1）、Python 3.12 和 npm 验证。执行 `python ci/smoke_wasm.py web --out target/wasm-web` 后用 HTTP 服务打开输出中的 WasmProbe，预期显示 `Wasm result 41 42 42`。解压 Native 构建包后执行 `python ci/smoke_wasm.py linux --runtime <解压目录>/runtime`，Windows 将 linux 换成 windows。示例打包本地 SDK，无需发布。
 
 ## 可构建目标

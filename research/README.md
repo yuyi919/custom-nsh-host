@@ -4,6 +4,8 @@
 
 目标是让 Baldron OS 开发者修改 TSX 后直接运行。**本地等待超过 30 秒就不适合作为常规开发路径**。首次下载、首次构建、热启动、修改 Rust 后的重链分别计时。CI 构建时间单独记录。维护者请接着读[上游对照与升级步骤](UPSTREAM.md)。
 
+[线程与响应性](THREADING.md)说明 NSH 引擎和各后台线程的分工，包含 Wasm、终端和音频的启动测量方法。
+
 ## WebAssembly
 
 [Wasmtime 与 Wasmi 对照](WASMTIME.md)记录了 Native 和浏览器的接口边界、MoonBit 普通模块与 GC 模块、首次编译及实例复用的成本。主分支使用 Wasmtime，早期的 [Wasmi 结果](WASM.md)用作对照。发布包的可用性见 [SDK 与宿主说明](../README.md#wasm-实验接口)。

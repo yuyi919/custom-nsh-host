@@ -18,10 +18,13 @@ interface Status extends Partial<Advanced> {
   seekable: boolean;
   streaming: boolean;
 }
-interface Deck extends Partial<Controls> {
+export interface Deck extends Partial<Controls> {
   playFile(path: string): void;
   streamFile(path: string): void;
   playUrl(url: string): void;
+  playFileAsync?(path: string): Promise<void>;
+  streamFileAsync?(path: string): Promise<void>;
+  playUrlAsync?(url: string): Promise<void>;
   pause(): void;
   resume(): void;
   seek(seconds: number): void;
@@ -94,6 +97,8 @@ export function Audio() {
       try { refresh(); } catch (e) { report(e); }
     }
   }, 160);
+  const opening = signal(false);
+  let request = 0;
   let closed = false;
   cleanup(() => {
     closed = true;
@@ -108,22 +113,38 @@ export function Audio() {
       refresh();
     } catch (e) { report(e); }
   }
-  function start() {
-    command(() => {
-      const src = available();
-      if (!src) throw Error(remote() ? "请输入 HTTP(S) 音频直链" : "请选择本地音频文件");
-      if (remote()) {
-        deck.playUrl(src);
-        title.set(new URL(src).hostname);
+  async function start() {
+    if (closed) return;
+    const src = available();
+    if (!src) return report(Error(remote() ? "请输入 HTTP(S) 音频直链" : "请选择本地音频文件"));
+    const network = remote();
+    const local = file();
+    const id = ++request;
+    problem.set("");
+    outputMissing.set(false);
+    opening.set(true);
+    try {
+      if (network) {
+        if (deck.playUrlAsync) await deck.playUrlAsync(src);
+        else deck.playUrl(src);
+      } else if (sequential()) {
+        if (deck.streamFileAsync) await deck.streamFileAsync(src);
+        else deck.streamFile(src);
       } else {
-        if (sequential()) deck.streamFile(src);
+        if (deck.playFileAsync) await deck.playFileAsync(src);
         else deck.playFile(src);
-        title.set(src.split(/[\\/]/).pop() || "本地音频");
       }
-      loadedFile = remote() ? "" : file();
+      if (closed || id !== request) return;
+      title.set(network ? new URL(src).hostname : src.split(/[\\/]/).pop() || "本地音频");
+      loadedFile = network ? "" : local;
       staged.set("");
       peaks.set(Array(48).fill(0));
-    });
+      refresh();
+    } catch (e) {
+      if (!closed && id === request) report(e);
+    } finally {
+      if (!closed && id === request) opening.set(false);
+    }
   }
   function sample(index: number) {
     remote.set(false);
@@ -140,6 +161,8 @@ export function Audio() {
     command(() => deck.seek(Math.max(0, Math.min(state().duration, v))));
   }
   function stop() {
+    request++;
+    opening.set(false);
     command(() => deck.stop());
     peaks.set(Array(48).fill(0));
     staged.set("");
@@ -230,7 +253,7 @@ export function Audio() {
                     (state().rate / 1000) + " kHz   /   " + (state().streaming ? "缓冲 " + state().buffered.toFixed(1) + " s" : "PCM") :
                     "Symphonia   /   CPAL"}</Text>
                 </View>
-                <Badge text={names[state().state] ?? state().state} good={state().state === "playing"} />
+                <Badge text={opening() ? "正在载入…" : names[state().state] ?? state().state} good={!opening() && state().state === "playing"} />
               </View>
               <View style={{ ...row, height: 58, gap: 4 }} accessibilityLabel="最近 7.7 秒的输出峰值">
                 <Each of={peaks()}>{(v) => (
@@ -255,9 +278,9 @@ export function Audio() {
                 <View style={{ ...row, gap: 9 }}>
                   <Button id="audio-back" icon={SkipBack} title="后退 5 秒" disabled={!state().seekable || !!state().transitioning} onPress={() => seek(currentTime() - 5)} />
                   <Button id="audio-toggle" primary icon={running() ? Pause : Play} text={running() ? "暂停" : state().state === "paused" ? "继续" : "播放"}
-                    disabled={!active() && !available()} onPress={toggle} />
+                    disabled={opening() || (!active() && !available())} onPress={toggle} />
                   <Button id="audio-forward" icon={SkipForward} title="前进 5 秒" disabled={!state().seekable || !!state().transitioning} onPress={() => seek(currentTime() + 5)} />
-                  <Button id="audio-stop" icon={Square} title="停止并释放" disabled={state().state === "stopped"} onPress={stop} />
+                  <Button id="audio-stop" icon={Square} title="停止并释放" disabled={!opening() && state().state === "stopped"} onPress={stop} />
                 </View>
                 <View style={{ flex: stacked() ? "none" : 1 }} />
                 <View style={{ ...row, gap: 10, width: stacked() ? "100%" : 230 }}>
@@ -273,7 +296,7 @@ export function Audio() {
         <If when={mode() !== "player"}>
           <View style={{ ...row, padding: 16, gap: 12, borderRadius: 14, backgroundColor: "#202038" }}>
             <Button id="audio-mini-toggle" primary icon={running() ? Pause : Play} title={running() ? "暂停" : "播放"}
-              disabled={!active() && !available()} onPress={toggle} />
+              disabled={opening() || (!active() && !available())} onPress={toggle} />
             <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
               <Text style={{ ...label, color: "#FFFFFF", numberOfLines: 1 }}>{title()}</Text>
               <Text style={{ ...mono, fontSize: 12, color: "#C7C5DD" }}>{clock(state().position) + " / " +
@@ -287,8 +310,8 @@ export function Audio() {
                 )}</Each>
               </View>
             </If>
-            <Badge text={names[state().state] ?? state().state} good={state().state === "playing"} />
-            <Button id="audio-mini-stop" icon={Square} title="停止并释放" disabled={state().state === "stopped"} onPress={stop} />
+            <Badge text={opening() ? "正在载入…" : names[state().state] ?? state().state} good={!opening() && state().state === "playing"} />
+            <Button id="audio-mini-stop" icon={Square} title="停止并释放" disabled={!opening() && state().state === "stopped"} onPress={stop} />
           </View>
           <If when={mode() === "playback"}>
             <Playback model={details} api={controls} command={command} queue={queue} clearQueue={clearQueue}

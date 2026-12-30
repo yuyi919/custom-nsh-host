@@ -28,7 +28,34 @@ test("Web: copied memory, persistent state, isolated instances and disposal", as
   await assert.rejects(instantiateWasm(Uint8Array.of(0)));
 });
 
-test("without browser WebAssembly, use the registered class and dispose once", async () => {
+test("native: prefer the async factory, propagate rejection without retrying the constructor", async () => {
+  const original = globalThis.WebAssembly;
+  let disposed = 0;
+  let constructed = 0;
+  class WasmInstance {
+    constructor() { constructed++; }
+    static async instantiate(data) {
+      assert.equal(this, WasmInstance);
+      if (data !== bytes) throw Error("compile failed");
+      return { invoke: () => 42, dispose: () => disposed++ };
+    }
+  }
+  try {
+    globalThis.WebAssembly = undefined;
+    const native = () => ({ WasmInstance });
+    const handle = await instantiateWasm(bytes, native);
+    assert.equal(handle.call("inc", 41), 42);
+    handle.dispose();
+    handle.dispose();
+    assert.equal(disposed, 1);
+    await assert.rejects(instantiateWasm(Uint8Array.of(0), native), /compile failed/);
+    assert.equal(constructed, 0);
+  } finally {
+    globalThis.WebAssembly = original;
+  }
+});
+
+test("legacy native: use the registered class and dispose once", async () => {
   const original = globalThis.WebAssembly;
   let disposed = 0;
   try {

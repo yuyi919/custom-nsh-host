@@ -6,7 +6,8 @@ export interface WasmHandle {
   write(offset: number, bytes: Uint8Array): void;
   dispose(): void;
 }
-/** Pass nativeModule from nsh for use on both Native and Web. */
+/** Pass nativeModule from nsh for Native and Web. Newer Native hosts compile
+ * on a worker. Calls and memory access on the returned handle are synchronous. */
 export declare function instantiateWasm(
   bytes: Uint8Array,
   nativeModule?: (specifier: string) => unknown,

@@ -30,12 +30,16 @@ fn size(cols: u32, rows: u32) -> Result<PtySize, String> {
     })
 }
 
-fn command(sys: &System) -> Result<CommandBuilder, String> {
+fn authorize(sys: &System, cols: u32, rows: u32) -> Result<PtySize, String> {
     if !sys.access.allows_process(SHELL) {
         return Err(format!(
             "PTY needs capabilities.process.execute for {SHELL}"
         ));
     }
+    size(cols, rows)
+}
+
+fn command() -> Result<CommandBuilder, String> {
     #[cfg(windows)]
     let mut cmd = {
         let root = std::env::var_os("SystemRoot").ok_or("Windows system root unavailable")?;
@@ -208,14 +212,13 @@ pub struct LocalPty {
     reap: SyncSender<Reap>,
 }
 
-#[class]
+static STARTS: crate::background::Limit = crate::background::Limit::new("PTY", 2);
+
 impl LocalPty {
-    /// Start the platform shell after checking this VM's exact process grant.
-    pub fn new(sys: System, cols: u32, rows: u32) -> Result<Self, String> {
-        let cmd = command(&sys)?;
-        let pair = native_pty_system()
-            .openpty(size(cols, rows)?)
-            .map_err(error)?;
+    fn spawn(grid: PtySize) -> Result<Self, String> {
+        // CommandBuilder can look up the login shell or read the Windows registry.
+        let cmd = command()?;
+        let pair = native_pty_system().openpty(grid).map_err(error)?;
         let closing = Arc::new(AtomicBool::new(false));
         let stop = closing.clone();
         #[cfg(unix)]
@@ -329,6 +332,20 @@ impl LocalPty {
             input,
             output,
         })
+    }
+}
+
+#[class]
+impl LocalPty {
+    /// Start the platform shell synchronously. Prefer LocalPty.open for interactive use.
+    pub fn new(sys: System, cols: u32, rows: u32) -> Result<Self, String> {
+        Self::spawn(authorize(&sys, cols, rows)?)
+    }
+
+    /// Check the exact process grant, then open the PTY and start its shell on a worker.
+    pub async fn open(sys: System, cols: u32, rows: u32) -> Result<Self, String> {
+        let grid = authorize(&sys, cols, rows)?;
+        STARTS.run(move || Self::spawn(grid)).await
     }
 
     /// Send UTF-8 input, including control characters from onData.
@@ -446,14 +463,34 @@ mod tests {
         assert!(size(20, 9000).is_err());
     }
 
-    fn shell() -> LocalPty {
+    fn granted() -> System {
         let mut system = System::default();
         Arc::make_mut(&mut system.access)
             .declared
             .process
             .execute
             .push(SHELL.into());
-        LocalPty::new(system, 80, 24).unwrap()
+        system
+    }
+
+    fn shell() -> LocalPty {
+        LocalPty::new(granted(), 80, 24).unwrap()
+    }
+
+    #[test]
+    fn async_open_checks_grants_and_drops_a_late_shell() {
+        let json = crate::describe_host(&[crate::registry()]);
+        assert!(json.contains("static open(cols: number, rows: number): Promise<LocalPty>"));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            assert!(LocalPty::open(System::default(), 80, 24).await.is_err());
+            assert!(LocalPty::open(granted(), 0, 24).await.is_err());
+            let pty = LocalPty::open(granted(), 80, 24).await.unwrap();
+            pty.resize(90, 28).unwrap();
+            dispose(pty);
+        });
     }
 
     fn dispose(pty: LocalPty) {

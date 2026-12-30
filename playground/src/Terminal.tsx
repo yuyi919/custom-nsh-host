@@ -38,7 +38,10 @@ type Props = {
 const { Ghostty, GhosttyTerminal, LocalPty } = Native as typeof Native & {
   Ghostty?: { version(): string; backend(): string };
   GhosttyTerminal?: Component<Props>;
-  LocalPty?: new (cols: number, rows: number) => Pty;
+  LocalPty?: {
+    new (cols: number, rows: number): Pty;
+    open?(cols: number, rows: number): Promise<Pty>;
+  };
 };
 export const hasGhostty = !!(Ghostty && GhosttyTerminal);
 
@@ -57,6 +60,7 @@ export function Terminal() {
   const Surface = GhosttyTerminal;
   const grid = signal({ cols: 80, rows: 24 });
   const live = signal(false);
+  const opening = signal(false);
   const line = signal("");
   const error = signal("");
   const capture = signal("");
@@ -107,25 +111,38 @@ export function Terminal() {
       error.set(String(e));
     }
   }
-  function toggle() {
+  async function toggle() {
+    if (closed || opening()) return;
     if (pty) {
       stop();
       reset();
       return;
     }
     if (!LocalPty) return;
+    opening.set(true);
+    error.set("");
     try {
-      pty = new LocalPty(grid().cols, grid().rows);
+      const { cols, rows } = grid();
+      const session = typeof LocalPty.open === "function"
+        ? await LocalPty.open(cols, rows)
+        : new LocalPty(cols, rows);
+      if (closed) return session.dispose();
+      pty = session;
+      if (cols !== grid().cols || rows !== grid().rows) pty.resize(grid().cols, grid().rows);
       live.set(true);
       reset();
       term?.focus();
       timer = setInterval(poll, 25);
     } catch (e) {
+      if (closed) return;
       stop();
       error.set(String(e));
+    } finally {
+      if (!closed) opening.set(false);
     }
   }
   function send(data: string, submitted = false) {
+    if (opening() || closed) return;
     clearTimeout(initial);
     try {
       if (pty) pty.write(data);
@@ -150,7 +167,7 @@ export function Terminal() {
         <View style={{ ...row, gap: 8 }}>
           <Button id="term-reset" icon={RotateCcw} title="重置屏幕" onPress={reset} />
           <Button id="term-toggle" primary={!live()} icon={live() ? Square : Play}
-            text={live() ? "结束会话" : "启动本地 Shell"} disabled={!LocalPty} onPress={toggle} />
+            text={opening() ? "启动中…" : live() ? "结束会话" : "启动本地 Shell"} disabled={!LocalPty || opening()} onPress={toggle} />
         </View>
       </Header>
       <View style={{ gap: 16 }}>
@@ -189,7 +206,7 @@ export function Terminal() {
           <View style={{ ...row, gap: 10 }}>
             <Field id="term-line" value={line()} onChange={line.set} placeholder={live() ? "输入一行命令" : "输入预览文本"}
               onSubmit={() => send(line() + "\r", true)} />
-            <Button primary text="发送" id="term-send" onPress={() => send(line() + "\r", true)} />
+            <Button primary text="发送" id="term-send" disabled={opening()} onPress={() => send(line() + "\r", true)} />
           </View>
           <If when={!!error()}><Text style={{ ...hint, color: color.danger }}>{error()}</Text></If>
           <If when={!!capture()}>

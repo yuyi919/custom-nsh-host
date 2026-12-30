@@ -25,7 +25,7 @@ nsh-ghostty = { path = "../.nsh-deps/nsh-ghostty", default-features = false }
 portable-pty = "=0.9.0"
 process-wrap = { version = "=10.0.0", default-features = false, features = ["std", "creation-flags", "job-object", "process-group"] }
 fff-search = { version = "=0.12.1", default-features = false, features = ["ripgrep"] }
-tokio = { version = "1", features = ["rt"] }
+tokio = { version = "1", features = ["rt", "sync"] }
 # Cranelift + one tracing collector. No WASI, components, WAT, pooling or disk cache.
 wasmtime = { version = "=51.0.2", default-features = false, features = ["runtime", "cranelift", "gc-copying"] }
 

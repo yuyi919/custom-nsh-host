@@ -143,6 +143,7 @@ impl Frames {
     }
 }
 pub(super) struct Output {
+    rate: u32,
     frames: Arc<Frames>,
     renderer: Option<thread::JoinHandle<()>>,
     _stream: Stream,
@@ -161,6 +162,29 @@ impl Drop for Output {
     }
 }
 impl Output {
+    // A new stream outputs silence until the engine has checked that its
+    // request still owns the deck. A stale device never sees the live mix.
+    pub fn connect(&mut self, mix: Shared) -> Result<(), String> {
+        mix.lock()
+            .map_err(|_| "Audio: mixer unavailable")?
+            .configure(self.rate);
+        let output = self.frames.clone();
+        self.renderer = Some(
+            thread::Builder::new()
+                .name("nsh-audio-mix".into())
+                .spawn(move || output.render(&mix))
+                .map_err(|_| "Audio: cannot start mixer")?,
+        );
+        Ok(())
+    }
+
+    pub async fn discard(self) {
+        // A renderer may already be attached. Prevent it from consuming a
+        // subsequent track while the worker tears down this idle stream.
+        self.pause(true);
+        let _ = nsh_core::prelude::blocking(move || drop(self)).await;
+    }
+
     pub fn pending(&self) -> usize {
         self.frames.data.len()
     }
@@ -195,7 +219,6 @@ fn sample<T: SizedSample + FromSample<f32>>(v: f32) -> T {
 fn stream<T: SizedSample + FromSample<f32>>(
     device: &Device,
     config: StreamConfig,
-    mix: Shared,
 ) -> Result<Output, String> {
     let channels = usize::from(config.channels);
     let failed = Arc::new(AtomicBool::new(false));
@@ -234,14 +257,10 @@ fn stream<T: SizedSample + FromSample<f32>>(
         frames.size_for(period as usize, rate);
     }
     stream.play().map_err(|_| "Audio: cannot start output")?;
-    let output = frames.clone();
-    let renderer = thread::Builder::new()
-        .name("nsh-audio-mix".into())
-        .spawn(move || output.render(&mix))
-        .map_err(|_| "Audio: cannot start mixer")?;
     Ok(Output {
+        rate: rate as u32,
         frames,
-        renderer: Some(renderer),
+        renderer: None,
         _stream: stream,
         failed,
         ticks,
@@ -250,7 +269,7 @@ fn stream<T: SizedSample + FromSample<f32>>(
     })
 }
 
-pub(super) fn open(mix: Shared) -> Result<Output, String> {
+pub(super) fn open() -> Result<Output, String> {
     let device = cpal::default_host()
         .default_output_device()
         .ok_or("Audio: no default output device")?;
@@ -264,12 +283,9 @@ pub(super) fn open(mix: Shared) -> Result<Output, String> {
     if !(8000..=384000).contains(&config.sample_rate) || config.channels == 0 {
         return Err("Audio: invalid output configuration".into());
     }
-    mix.lock()
-        .map_err(|_| "Audio: mixer unavailable")?
-        .configure(config.sample_rate);
     macro_rules! dispatch{
         ($config:expr; $($name:ident:$ty:ty),*)=>{match format {
-            $(SampleFormat::$name=>stream::<$ty>(&device,$config,mix.clone()),)*
+            $(SampleFormat::$name=>stream::<$ty>(&device,$config),)*
             _=>Err("Audio: unsupported output format".into())
         }}
     }

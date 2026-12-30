@@ -77,7 +77,8 @@ def main():
                 raise ValueError("Incomplete Native registry")
             declarations = next(s["declarations"] for s in sets if s["specifier"] == "baldron-nsh-native")
             for method in ("setLoop", "queueFile", "transition", "setMix", "gitStatus", "analyze", "preview",
-                           "copyFile", "verifyArchive", "verifySha256"):
+                           "copyFile", "verifyArchive", "verifySha256", "static instantiate", "static open",
+                           "playFileAsync", "streamFileAsync", "playUrlAsync"):
                 if f"  {method}(" not in declarations:
                     raise ValueError(f"Missing Native method {method}")
             path = target / "native-modules.json"

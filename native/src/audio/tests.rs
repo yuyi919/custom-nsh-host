@@ -46,6 +46,112 @@ fn wait(mut done: impl FnMut() -> bool) {
 }
 
 #[test]
+fn async_play_validates_permissions_and_discards_obsolete_requests() {
+    let mut sys = System::default();
+    Arc::make_mut(&mut sys.access).declared.audio = false;
+    let deck = Instance::new(AudioDeck::new());
+    assert!(
+        AudioDeck::play_file_async(deck.clone(), sys.clone(), "ignored.wav".into())
+            .unwrap_err()
+            .contains("capabilities.audio")
+    );
+    assert!(AudioDeck::stream_file_async(deck.clone(), sys.clone(), "ignored.wav".into()).is_err());
+    assert!(
+        AudioDeck::play_url_async(deck.clone(), sys, "https://example.com/live".into()).is_err()
+    );
+
+    // No device is needed. An obsolete play must never try to open one.
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let pending = || {
+        let id = deck.with_mut(AudioDeck::begin);
+        AudioDeck::prepare(
+            deck.clone(),
+            id,
+            Input::File("ignored.wav".into()),
+            false,
+            async { panic!("obsolete request opened a device") },
+        )
+    };
+    let replaced = pending();
+    let stopped = pending();
+    assert!(
+        runtime
+            .block_on(replaced)
+            .unwrap_err()
+            .contains("cancelled")
+    );
+    deck.with_mut(AudioDeck::stop);
+    assert!(runtime.block_on(stopped).unwrap_err().contains("cancelled"));
+    assert_eq!(deck.with_mut(AudioDeck::status).unwrap().state, "stopped");
+    let disposed = pending();
+    deck.dispose();
+    assert!(
+        runtime
+            .block_on(disposed)
+            .unwrap_err()
+            .contains("cancelled")
+    );
+}
+
+#[test]
+fn late_driver_error_cannot_override_stop_replacement_or_disposal() {
+    use std::task::{Context, Waker};
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    for action in ["stop", "replace", "dispose", "keep"] {
+        let deck = Instance::new(AudioDeck::new());
+        let id = deck.with_mut(AudioDeck::begin);
+        let (finish, waiting) = tokio::sync::oneshot::channel();
+        let task = AudioDeck::prepare(
+            deck.clone(),
+            id,
+            Input::File("ignored.wav".into()),
+            false,
+            async move { waiting.await.unwrap() },
+        );
+        let mut task = std::pin::pin!(task);
+        assert!(
+            task.as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()))
+                .is_pending()
+        );
+        match action {
+            "stop" => deck.with_mut(AudioDeck::stop),
+            "replace" => {
+                deck.with_mut(AudioDeck::begin);
+            }
+            "dispose" => deck.dispose(),
+            _ => {}
+        }
+        assert!(finish.send(Err("driver unavailable".into())).is_ok());
+        let error = runtime.block_on(task).unwrap_err();
+        assert_eq!(
+            error,
+            if action == "keep" {
+                "driver unavailable"
+            } else {
+                "Audio: playback cancelled"
+            }
+        );
+    }
+}
+
+#[test]
+fn async_playback_signatures() {
+    let json = crate::describe_host(&[crate::registry()]);
+    for method in [
+        "playFileAsync(path",
+        "streamFileAsync(path",
+        "playUrlAsync(url",
+    ] {
+        assert!(json.contains(&format!("{method}: string): Promise<void>")));
+    }
+}
+
+#[test]
 fn decode_pcm_and_invalid_data() {
     let mut frames = vec![];
     let decode = |bytes, frames: &mut Vec<Frame>| {
@@ -284,7 +390,7 @@ fn output_callback_advances_while_online_response_is_open() {
     let mut beginning = wav(10);
     beginning.truncate(64_044);
     let (input, release, server) = server("200 OK", beginning);
-    deck.start(input, true).unwrap();
+    deck.start(Ok(input), true).unwrap();
     wait(|| {
         let status = deck.status().unwrap();
         status.position > 0.3 && status.peak > 0.
@@ -303,7 +409,7 @@ fn missing_output_is_reported_without_io() {
     if std::env::var_os(FLAG).is_some() {
         let mut deck = AudioDeck::new();
         let input = Input::File(PathBuf::from("never-open.wav"));
-        let error = deck.start(input, false).unwrap_err();
+        let error = deck.start(Ok(input), false).unwrap_err();
         assert!(error.contains("output"), "{error}");
         assert!(deck.output.is_none());
         assert!(deck.lock().unwrap().track.is_none());
@@ -606,7 +712,8 @@ fn monitor_loop_and_crossfade() {
     engine.set_crossfade(0.1).unwrap();
     engine.queue(probe(0.12)).unwrap();
     let mix = Arc::new(Mutex::new(Mixer::new(0)));
-    let output = device::open(mix.clone()).unwrap();
+    let mut output = device::open().unwrap();
+    output.connect(mix.clone()).unwrap();
     assert_eq!(mix.lock().unwrap().rate, RATE as u32);
     *mix.lock().unwrap() = engine;
     wait(|| mix.lock().unwrap().status().loop_count >= 5);

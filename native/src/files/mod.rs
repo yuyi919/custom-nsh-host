@@ -12,10 +12,7 @@ use nsh_core::{
 };
 use std::{
     path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
+    sync::Arc,
 };
 
 #[derive(Clone)]
@@ -107,31 +104,7 @@ impl Scope {
     }
 }
 
-// Bound the number of pending tasks even if a page is repeatedly opened and closed.
-static RUNNING: AtomicUsize = AtomicUsize::new(0);
-struct Permit;
-impl Drop for Permit {
-    fn drop(&mut self) {
-        RUNNING.fetch_sub(1, Ordering::AcqRel);
-    }
-}
-
-async fn run<T: Send + 'static>(
-    task: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
-    RUNNING
-        .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-            (n < 6).then_some(n + 1)
-        })
-        .map_err(|_| "FileTools: busy, retry when a task finishes")?;
-    let permit = Permit;
-    tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        task()
-    })
-    .await
-    .map_err(|_| "FileTools: worker stopped")?
-}
+static TASKS: crate::background::Limit = crate::background::Limit::new("FileTools", 6);
 
 /// Desktop file tools. All disk and Git work runs on request off the UI thread.
 #[module]
@@ -142,27 +115,35 @@ impl FileTools {
     /// Create one new folder under the app data directory's exports folder.
     pub async fn create_folder(sys: System, name: String) -> Result<String, String> {
         let scope = Scope::from(sys);
-        run(move || export::folder(&scope, &name)).await
+        TASKS.run(move || export::folder(&scope, &name)).await
     }
     /// Copy a regular file into exports. Never overwrite an existing name.
     pub async fn copy_file(sys: System, path: String, name: String) -> Result<String, String> {
         let scope = Scope::from(sys);
-        run(move || export::copy(&scope, Path::new(&path), &name)).await
+        TASKS
+            .run(move || export::copy(&scope, Path::new(&path), &name))
+            .await
     }
     /// Create a flat ZIP under exports from 1 to 64 regular files (32 MiB total).
     pub async fn archive(sys: System, paths: Vec<String>, name: String) -> Result<String, String> {
         let scope = Scope::from(sys);
-        run(move || export::archive(&scope, &paths, &name)).await
+        TASKS
+            .run(move || export::archive(&scope, &paths, &name))
+            .await
     }
     /// Check ZIP member sizes and CRCs without extracting. Returns checked file count.
     pub async fn verify_archive(sys: System, path: String) -> Result<u32, String> {
         let scope = Scope::from(sys);
-        run(move || export::verify(&scope, Path::new(&path))).await
+        TASKS
+            .run(move || export::verify(&scope, Path::new(&path)))
+            .await
     }
     /// Lowercase hexadecimal SHA-256 digest for a file of at most 1 GiB.
     pub async fn sha256(sys: System, path: String) -> Result<String, String> {
         let scope = Scope::from(sys);
-        run(move || export::digest(&scope, Path::new(&path))).await
+        TASKS
+            .run(move || export::digest(&scope, Path::new(&path)))
+            .await
     }
     /// Compare a file to a 64-character hexadecimal SHA-256 digest.
     pub async fn verify_sha256(
@@ -171,12 +152,16 @@ impl FileTools {
         expected: String,
     ) -> Result<bool, String> {
         let scope = Scope::from(sys);
-        run(move || export::matches(&scope, Path::new(&path), &expected)).await
+        TASKS
+            .run(move || export::matches(&scope, Path::new(&path), &expected))
+            .await
     }
     /// A bounded text, table, JSON, ZIP index or first-frame raster preview.
     pub async fn preview(sys: System, path: String) -> Result<preview::FilePreview, String> {
         let scope = Scope::from(sys);
-        run(move || preview::preview(&scope, Path::new(&path))).await
+        TASKS
+            .run(move || preview::preview(&scope, Path::new(&path)))
+            .await
     }
     /// Logical bytes grouped by extension. No symlink traversal. Limit of 1 to 50,000 entries.
     pub async fn analyze(
@@ -185,22 +170,28 @@ impl FileTools {
         limit: u32,
     ) -> Result<disk::DiskReport, String> {
         let scope = Scope::from(sys);
-        run(move || disk::analyze(&scope, Path::new(&path), limit)).await
+        TASKS
+            .run(move || disk::analyze(&scope, Path::new(&path), limit))
+            .await
     }
     /// Read-only Git status, using the system Git under an explicit process grant.
     pub async fn git_status(sys: System, path: String) -> Result<git::GitReport, String> {
         let scope = Scope::from(sys);
-        run(move || git::status(&scope, Path::new(&path))).await
+        TASKS
+            .run(move || git::status(&scope, Path::new(&path)))
+            .await
     }
     /// System folders that are both available and readable in this app.
     pub async fn places(sys: System) -> Result<Vec<listing::FilePlace>, String> {
         let scope = Scope::from(sys);
-        run(move || Ok(listing::places(&scope))).await
+        TASKS.run(move || Ok(listing::places(&scope))).await
     }
     /// A folder-first, naturally sorted page of up to 60 entries.
     pub async fn list(sys: System, path: String, offset: u32) -> Result<listing::FilePage, String> {
         let scope = Scope::from(sys);
-        run(move || listing::list(&scope, Path::new(&path), offset)).await
+        TASKS
+            .run(move || listing::list(&scope, Path::new(&path), offset))
+            .await
     }
 }
 

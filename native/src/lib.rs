@@ -6,6 +6,7 @@ use nsh_core::prelude::*;
 use std::{sync::Mutex, time::Duration};
 
 mod audio;
+mod background;
 mod files;
 mod terminal;
 mod wasm;

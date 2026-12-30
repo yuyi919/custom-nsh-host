@@ -42,7 +42,8 @@ export async function instantiateWasm(bytes, nativeModule) {
   } else {
     const Native = nativeModule?.("baldron-nsh-native")?.WasmInstance;
     if (!Native) throw new Error("Wasm requires WebAssembly or a host providing WasmInstance");
-    instance = new Native(bytes);
+    // A failed async compile must never trigger a second, blocking compile.
+    instance = typeof Native.instantiate === "function" ? await Native.instantiate(bytes) : new Native(bytes);
   }
   function live() {
     if (!instance) throw new Error("Wasm instance disposed");
