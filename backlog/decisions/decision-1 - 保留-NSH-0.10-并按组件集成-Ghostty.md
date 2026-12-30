@@ -1,9 +1,10 @@
 ---
-updated_date: '2026-12-29T17:47:33Z'
+superseded_by: decision-5
+updated_date: '2026-12-30T03:10:34Z'
 id: decision-1
 title: 保留 NSH 0.10 并按组件集成 Ghostty
 date: '2026-12-29T17:43:46Z'
-status: accepted
+status: superseded
 ---
 ## Context
 

@@ -1,12 +1,25 @@
 # 终端、音频与文件能力的上游核对
 
+## NSH 0.11.1 升级
+
+2026-12-30 UTC，TASK-11。宿主 [97aefc5](https://github.com/yuyi919/custom-nsh-host/commit/97aefc5bcf67316ba723741c8b6db611a6594146) 将 NSH [从 0.10.0 升级到 0.11.1](https://github.com/longbridge/nsh/compare/138a434c038b0d7604eb8eaf82719aeb882629b2...9b9260cd8ce04e797729e424c6188f79715bce85)，固定[正式标签](https://github.com/longbridge/nsh/releases/tag/v0.11.1)的 `9b9260c`。同版本号的默认分支和 nightly 可能包含额外改动。CLI 摘要、提交与 Ghostty 来源见 [ci/upstream.py](../ci/upstream.py)。
+
+- **Ghostty**。已发布的 `nsh-ghostty 0.10.0` 有两个常规依赖要求 `^0.10.0`。[ADR 5](../backlog/decisions/decision-5%20-%20在-NSH-0.11.1-上复用-Ghostty-的已发布源码.md) 记录了过渡方式。`prepare.py` 在 `.nsh-deps/` 下解包验证过的 crate，把 `nsh-base`、`nsh-core` 的版本约束固定到 `=0.11.1`。20 个 Rust 文件与发行包逐字节相同。两个桌面工作区和独立原生库对 Linux x64、Windows x64 MSVC 和 macOS ARM64 的依赖解析均指向相同的本地 NSH 源码。保留 Canvas 和按需 PTY。
+- **注册**。0.11.1 的 [macOS 入口](https://github.com/longbridge/nsh/blob/9b9260cd8ce04e797729e424c6188f79715bce85/crates/nsh-macos-host/src/main.rs) 只注册 `nsh/base`，已无原来的可选图标分支。现在五个入口统一追加 `baldron-nsh-native` 和 `nsh-icon`，`nsh-icon-lucide` 继续使用同版 TS 导出。重复运行准备脚本后，工作树补丁相同。
+- **CLI**。Playground 按产物注册表匹配正式版 CLI。若 0.11.1 CLI 搭配 0.10.0 宿主，启动前提示所需版本，跳过本次绑定生成。首次安装锁定的 SDK 时，`npm ci` 会先重建 `node_modules`。`setup` 不运行 CLI，适合先查看产物的 `nsh` 字段。跨平台预发布可能沿用历史平台包，需逐平台核实。
+- **直接导入**。在干净的 Linux 应用中，只设置 `NSH_RUNTIME` 并导入 `baldron-nsh-native`、`nsh-icon` 和 `nsh-icon-lucide`。官方 0.11.1 的 `nsh check` 报三项模块缺失，`nsh build --release` 报 `[UNRESOLVED_IMPORT] Could not resolve 'nsh-icon'`。用 SDK 的 [installBindings](../sdk/lib/bindings.mjs) 生成三个入口，保持 TSX 和宿主不变，检查、打包、运行带图标的窗口和 `Fff.search` 均成功，应用未生成 `.nsh/rust`。因此保留 `setup`。
+- **Playground**。新版 `View.tooltip` 需要元素。四处原有的纯文本提示改为共用 `nsh/base` 的 `Tooltip`。用悬停显示图标名、移开隐藏的方式，在 0.11.1 和已发布的 0.10.0 Linux Native 验证。调试版 NSH 会报告 Ghostty 组件在配置同步和光标重置的 effect 中写入信号。实际终端、输入和会话回收检查通过，保留上游源码以便继续对照。
+- **独立验证**。使用官方 0.11.1 CLI 和同版 Web 组件，打包 WasmProbe 后在 Chromium 实际得到 `Wasm result 41 42 42`。Linux 原生库在独立 48 kHz 虚拟声卡上通过 67 项测试。5 次回绕后交叉淡化，回录 115,200 帧，0 个静音帧。
+
+## NSH 0.10.0 的调研与历史结果
+
 2026-12-29 UTC，TASK-5。宿主基线为 [主分支 ab80ef1](https://github.com/yuyi919/custom-nsh-host/commit/ab80ef1514bedbe9f6294c4f5487ffdee0dbd628) 和 [Playground b49c80c](https://github.com/yuyi919/custom-nsh-host/commit/b49c80cbed788f15d983bbd1fd3564d3659f50a0)。下表是实现前的源码快照。实际接口、资源上限与运行示例见 [Native 使用说明](../playground/NATIVE.md)。判断某个版本能否使用还要核对该平台的 `native-modules.json`、测试和发布包。
 
-## 从历史基线到本轮快照
+### 从历史基线到当时的快照
 
 | 仓库与默认分支提交 | 许可 | 本轮差异与影响 |
 | --- | --- | --- |
-| [longbridge/nsh](https://github.com/longbridge/nsh/tree/dcd8b2fd20ebf69ea1454f7a4f3f460971a03b3f) | Apache-2.0 | `Cargo.toml` 已为 0.11.1。终端模拟器、鼠标与权限都有变化。本仓保留已验证的 [0.10.0](https://github.com/longbridge/nsh/tree/138a434c038b0d7604eb8eaf82719aeb882629b2)，避免同时改变 CLI、字节码和运行时。 |
+| [longbridge/nsh](https://github.com/longbridge/nsh/tree/dcd8b2fd20ebf69ea1454f7a4f3f460971a03b3f) | Apache-2.0 | `Cargo.toml` 已为 0.11.1。终端模拟器、鼠标与权限都有变化。当时保留已验证的 [0.10.0](https://github.com/longbridge/nsh/tree/138a434c038b0d7604eb8eaf82719aeb882629b2)，避免同时改变 CLI、字节码和运行时。 |
 | [minifish-org/nsh-ghostty](https://github.com/minifish-org/nsh-ghostty/tree/abefe553f2a4cd749d1f6fd1b678fcbf7803f6c7) | Apache-2.0 | 从 `43afd62` 升至 NSH 0.10，继续固定 ghostty-vt 0.9。新增 Kitty 图像和 TUI 更新，适合对照跨帧绘制和输入策略。Cargo 未开放发布。 |
 | [richerfu/nsh-ghostty](https://github.com/richerfu/nsh-ghostty/tree/1492f0ec0e0b9571fed60edb29b1f0e62c175d9f) | Apache-2.0，含 NOTICE | 从 `f5df58f` 升至 0.10.0。crates.io 的 0.10.0 包内 `.cargo_vcs_info.json` 与该提交相同。组件、无界面会话、按需 PTY 可独立考察。 |
 | [zsakvo/haiku](https://github.com/zsakvo/haiku/tree/2614c26c205f6ec45007bfa0fd05b1d7ee903c72/native/crates/haiku-audio) | 项目 GPLv3，音频 crate 为 GPL-3.0-or-later | 仍为 `2614c26`。仅阅读解码、输出与错误处理的分层。宿主独立实现，不移植 Haiku 代码。 |
@@ -14,7 +27,7 @@
 
 2026-12-29 20:19 UTC 再次核对默认分支，除 NSH 外均与上表一致。[NSH 从 dcd8b2f 到 ea89135 的 11 个提交](https://github.com/longbridge/nsh/compare/dcd8b2fd20ebf69ea1454f7a4f3f460971a03b3f...ea89135160967de8a6b394db82192dbde61dc924)主要涉及 Windows 文本、窗口与辅助功能、Apple 绘制、编辑器和测试工具。[版本](https://github.com/longbridge/nsh/blob/ea89135160967de8a6b394db82192dbde61dc924/Cargo.toml)仍为 0.11.1。没有终端、音频和网络授权模块的直接变更。下一轮可以从 `ea89135` 继续比较。
 
-## 实现决策和验证方向
+### 实现决策和验证方向
 
 - **TASK-6 · 终端**。NSH 0.10 的 `nsh-base` 有基于 vte 的终端组件，`process` 提供管道。要获得 Ghostty 的终端状态和真实伪终端尺寸事件，选择 richerfu 的 Canvas 组件与会话，另由宿主管理 PTY。上游 PTY 接受任意程序，输出通过无界通道转发。宿主需要显式授权、输入输出背压及关闭回收。上游组件默认允许发送写剪贴板事件，Playground 显式关闭 clipboardWrite 和 clipboardRead，不自动响应 OSC 52。见 [ADR 1](../backlog/decisions/decision-1%20-%20保留-NSH-0.10-并按组件集成-Ghostty.md)。
 - **TASK-7 · 文件和网络播放**。内置 `Sound` 限制为短音效，`AudioPlayer` 支持普通流式播放。为统一连续混音，使用 Symphonia 0.5.5 的 WAV/PCM、MP3、FLAC、Ogg/Vorbis、AAC 和 ISO MP4 功能，配合 CPAL 0.18.2。Ogg 容器不意味着支持 Opus。网络测试要在响应结束前证明开始解码，覆盖不定长输入、停止、HTTP 错误和缓冲限制。无可定位来源时禁用跳转。播放必须分别检查音频和来源权限。
@@ -23,7 +36,7 @@
 
 本仓 [QuickSearch](../quick-search/README.md) 的基线继续使用原提交。上游 `apps.rs` 现以虚拟工具和启动辅助为主，`matcher.rs` 有匹配条件重写，`pinyin_util.rs` 与基线相同。整目录覆盖会丢失现有快捷方式枚举行为，还会引入不需要的服务和全盘索引。
 
-## 本轮实现和验收
+### 0.10.0 实现和验收
 
 | 范围 | 对照实现 | 可复现的验证 |
 | --- | --- | --- |
@@ -69,9 +82,9 @@ Linux 测试环境曾出现接近 100 毫秒的调度停顿。默认 ALSA 经 Pu
 
 连续播放的另一轮测试中，独立应用在第 5 秒暂停 6.6 秒。播放位置保持不变，解码队列达到 3 秒后停止增长。调整效果并恢复播放，到第 45 秒调用 `stop`，服务端在响应结束前观察到客户端断开。
 
-### 测试流入口与最终产物
+### 0.10.0 测试流入口与产物
 
-[afadb52 的两项 Native 构建](https://github.com/yuyi919/custom-nsh-host/actions/runs/52605421620)均通过了打包后的 9 项窗口用例和上传后的 GitHub CLI 下载、导入生成检查。可在产物保留期内运行 `node playground --ci=52605421620 --stream-demo`。
+[afadb52 的两项 Native 构建](https://github.com/yuyi919/custom-nsh-host/actions/runs/52605421620)均通过了打包后的 9 项窗口用例和上传后的 GitHub CLI 下载、导入生成检查。使用 0.10.0 CLI 时可在产物保留期内运行 `node playground --ci=52605421620 --stream-demo`。
 
 - [Linux](https://github.com/yuyi919/custom-nsh-host/actions/runs/52605421620/job/162781926487) 的 67 项原生测试全部通过。循环和交叉淡化回录为 115,200 帧，5 次回绕，0 个静音帧。宿主二进制和模块注册表与上述 `b6bfafb` 逐字节相同。另从全新克隆使用 Node.js 22 和已校验的缓存，实际打开在线页、填入测试流、播放、暂停和继续。
 - [Windows](https://github.com/yuyi919/custom-nsh-host/actions/runs/52605421620/job/162781926370) 的 58 项宿主测试和 3 项 QuickSearch 测试通过。窗口验证了 ConPTY 和无设备提示。托管机没有默认音频设备，跳过 2 项设备测试，未验证实体声卡。[同一版原生代码的 Windows GPUI](https://github.com/yuyi919/custom-nsh-host/actions/runs/52604037333/job/162777188849) 只验证构建与归档。
@@ -89,7 +102,7 @@ git diff --stat "$BASE" FETCH_HEAD -- Cargo.toml Cargo.lock LICENSE LICENSE-APAC
 git diff "$BASE" FETCH_HEAD -- ext/quick-search/src/apps.rs ext/quick-search/src/matcher.rs ext/quick-search/src/pinyin_util.rs
 ```
 
-同时检查 `Cargo.lock` 的包来源、发布 crate 的校验值和 VCS 提交。核对 `nsh-core` 和 `nsh-base` 是否解析到同一份 0.10 源码，确认没有为组件单独引入 GPU 栈。libghostty-vt 1.0.1 的源码及 Zig 依赖包均由 ghostty-vt-sys 的 `GHOSTTY.lock` 校验，Linux 和 Windows MSVC 上凡链接本库的构建都需要 Zig 0.17.0，包括 CLI、Native、GPUI 和独立测试。应用开发者只需预构建。升级时另行核对许可证、终端注册、流式读写与各平台打包。
+同时检查 `Cargo.lock` 的包来源、发布 crate 的校验值和 VCS 提交。核对 `nsh-core` 和 `nsh-base` 是否解析到 [NSH_REV](../ci/upstream.py) 固定的同一份源码，确认没有为组件单独引入 GPU 栈。libghostty-vt 1.0.1 的源码及 Zig 依赖包均由 ghostty-vt-sys 的 `GHOSTTY.lock` 校验，Linux 和 Windows MSVC 上凡链接本库的构建都需要 Zig 0.17.0，包括 CLI、Native、GPUI 和独立测试。应用开发者只需预构建。升级时另行核对许可证、终端注册、流式读写与各平台打包。
 
 ## 构建和分发检查
 
@@ -108,6 +121,6 @@ cargo test --manifest-path native/Cargo.toml --locked
 
 第一份依赖树应列出来自宿主源码的 nsh-core 与 nsh-base，同一层不应出现 wgpu 或 portable-pty。第二份应从宿主指向 portable-pty。最后还要用同一份构建的原生窗口测试真实导入、设备与权限，不能仅凭独立 crate 编译通过推断宿主运行结果。
 
-本轮独立依赖解析在 Linux x64、Windows x64 MSVC 和 macOS ARM64 均得到相同的直接依赖。关闭默认特性的 nsh-ghostty 0.10.0 使用 ghostty-vt 0.9.0+ghostty-vt.1.0.1、本仓两份 NSH 0.10.0 源码、serde_json 与 unicode-width。portable-pty 0.9.0 由宿主直接选择。这里是三种目标的 Cargo 解析结果，窗口验收按各功能任务另记。
+升级到 0.11.1 后，独立依赖解析在 Linux x64、Windows x64 MSVC 和 macOS ARM64 均得到相同的直接依赖。关闭默认特性的 nsh-ghostty 0.10.0 使用 ghostty-vt 0.9.0+ghostty-vt.1.0.1、本仓同源的 nsh-core 与 nsh-base 0.11.1、serde_json 与 unicode-width。portable-pty 0.9.0 由宿主直接选择。这里是三种目标的 Cargo 解析结果，窗口验收按各功能任务另记。
 
 独立审查要求保留以下检查。终端对照 NSH 子进程的环境变量白名单。网络启用单次读取超时，重定向必须逐跳验证或拒绝。Symphonia 启用 `enable_gapless` 时不再手动重复裁剪已经处理的 MP3 和 Vorbis 样本。在线流不注册 ISO MP4 读取器，避免长时间保留分片索引。M4A 仅验证本地读取。

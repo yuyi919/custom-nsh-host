@@ -27,6 +27,8 @@
 
 NSH 的编译器需要知道 TSX 可导入的原生模块，实际运行的宿主也必须注册这些模块。SDK 提供 JS 入口和类型，实际启动的宿主仍决定哪些调用可用。
 
+在 0.11.1 中，官方 [own_sets](https://github.com/longbridge/nsh/blob/9b9260cd8ce04e797729e424c6188f79715bce85/crates/nsh-cli/src/main.rs#L76-L80) 只内置 `nsh/base`。[NSH_RUNTIME](https://github.com/longbridge/nsh/blob/9b9260cd8ce04e797729e424c6188f79715bce85/crates/nsh-cli/src/runtime.rs#L30-L39) 选择运行时目录。应用有 Rust crate 时，CLI 另行[生成工作区和描述程序](https://github.com/longbridge/nsh/blob/9b9260cd8ce04e797729e424c6188f79715bce85/crates/nsh-cli/src/rust_app/mod.rs#L13-L25)。当前使用 SDK 生成入口，版本配对见 [Playground](../playground/README.md)。
+
 在 [0.10 的入口选择逻辑](https://github.com/longbridge/nsh/blob/138a434c038b0d7604eb8eaf82719aeb882629b2/crates/nsh-cli/src/main.rs#L1374-L1392) 中，开发时复用可描述官方 nshm 的宿主有 macOS 平台条件。[支持列表](https://github.com/longbridge/nsh/blob/138a434c038b0d7604eb8eaf82719aeb882629b2/crates/nsh-cli/src/runtime_nshm.rs) 还会检查来源、版本和应用自己的 Rust crate。Windows 项目在 nsh.json 中声明 Rust nshm 后可能进入应用专属构建，生成的宿主没有静态注册的 baldron-nsh-native。典型提示为 `its host has no baldron-nsh-native (it was built for another app)`。单改 PATH 无法给另一个二进制补上注册表。
 
 - **只用官方模块**时，保留官方 CLI 和应用锁文件，接受实际需要的 Rust 构建。升级 NSH 时重新生成字节码。
@@ -71,7 +73,7 @@ NSH 的编译器需要知道 TSX 可导入的原生模块，实际运行的宿�
 
 ### 两个同名的 nsh-ghostty
 
-本轮对照见[上游快照](NATIVE-MODULES.md)。两个项目均已适配 NSH 0.10。本仓使用 richerfu 的 `nsh-ghostty 0.10.0`，关闭默认特性，单独接入 `LocalPty`。下表保留早期 NSH 0.7 快照的包数。
+本轮对照见[上游快照](NATIVE-MODULES.md)。两个项目在快照时均已适配 NSH 0.10。本仓在 [NSH 0.11.1](../backlog/decisions/decision-5%20-%20在-NSH-0.11.1-上复用-Ghostty-的已发布源码.md) 上沿用 richerfu 的 `nsh-ghostty 0.10.0`，本地适配两项依赖，关闭默认特性，单独接入 `LocalPty`。下表保留早期 NSH 0.7 快照的包数。
 
 | 实现 | 包数 | 适用方向 |
 | --- | ---: | --- |

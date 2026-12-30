@@ -4,9 +4,16 @@
 
 ## 启动
 
-在 Windows x64 或 Linux x64 桌面上安装 Node.js 22、npm 和 [NSH CLI 0.10.0](https://github.com/longbridge/nsh/releases/tag/v0.10.0)。用 `nsh --version` 核对版本。以下命令在仓库根目录运行。
+在 Windows x64 或 Linux x64 桌面上安装 Node.js 22、npm 和对应版本的官方 NSH CLI。以下命令在仓库根目录运行。
 
-Linux CI 使用 Ubuntu 24.04 x64。本次产物需要 glibc 2.35 及以上、GTK4 和 ALSA 运行库。Ubuntu 24.04 对应 `libgtk-4-1` 和 `libasound2t64`。启动需要这些共享库，播放才需要实际输出设备。处理中文请安装相应字体。Git 状态依赖系统 Git。
+| 选用的宿主 | CLI 版本 |
+| --- | --- |
+| 本分支的 0.11.1 构建 | [NSH 0.11.1](https://github.com/longbridge/nsh/releases/tag/v0.11.1) |
+| 锁定的预发布和旧版 0.10.0 构建 | [NSH 0.10.0](https://github.com/longbridge/nsh/releases/tag/v0.10.0) |
+
+先用 `node playground setup --ci=RUN_ID` 查看产物的 NSH 版本。此命令可单独下载、校验并生成绑定，无需安装 CLI。运行前用 `nsh --version` 核对正式版。两版共存时可以用 `NSH_BIN` 指向要运行的 CLI 可执行文件。如果 `NSH_HOST_DIR` 自带 `bin/nsh` 或 `bin/nsh.exe`，优先使用该文件。版本不符会在启动前退出。
+
+Linux CI 使用 Ubuntu 24.04 x64。0.11.1 的 Native 二进制引用的最高非弱 glibc 符号版本为 `GLIBC_2.35`。运行还需 GTK 4.14 及以上版本和 ALSA 运行库。Ubuntu 24.04 对应 `libgtk-4-1` 和 `libasound2t64`。启动需要这些共享库，播放才需要实际输出设备。处理中文请安装相应字体。Git 状态依赖系统 Git。
 
 **使用本仓库的 CI 构建**，先确认 [GitHub CLI](https://cli.github.com/) 已登录且有 Actions 读取权限。
 
@@ -14,7 +21,7 @@ Linux CI 使用 Ubuntu 24.04 x64。本次产物需要 glibc 2.35 及以上、GTK
 node playground --ci=RUN_ID
 ```
 
-把 `RUN_ID` 换成[一次构建](https://github.com/yuyi919/custom-nsh-host/actions/workflows/hosts.yml)的数字编号。试用分支上的终端、音频和文件工具，选同一分支已上传 Native 的运行。只需跟随主分支时用 `node playground --ci`。启动后在「宿主信息」核对来源和导出。
+把 `RUN_ID` 换成[一次构建](https://github.com/yuyi919/custom-nsh-host/actions/workflows/hosts.yml)的数字编号。试用分支上的终端、音频和文件工具，选同一分支已上传 Native 的运行。只需跟随主分支时用 `node playground --ci`，它选择 main 上当前平台最近可用的 Native，版本可能与开发分支不同。启动后在「宿主信息」核对来源和导出。
 
 **只用已发布的预构建**，无需登录 GitHub。
 
@@ -22,7 +29,7 @@ node playground --ci=RUN_ID
 node playground
 ```
 
-默认版本由 [package-lock.json](package-lock.json) 固定。首次启动自动安装 SDK、按平台下载 Native 并校验。当前的 `0.0.3-dev.50217152568` 可用图标和搜索，缺少 Wasm、Ghostty、AudioDeck 和 FileTools。对应页面会提示切换宿主。
+默认版本由 [package-lock.json](package-lock.json) 固定，需配对 0.10.0 CLI。首次启动自动安装 SDK、按平台下载 Native 并校验。当前的 `0.0.3-dev.50217152568` 可用图标和搜索，缺少 Wasm、Ghostty、AudioDeck 和 FileTools。对应页面会提示切换宿主。
 
 ![在 Linux Native 运行的图标工坊，可搜索 Lucide 图标、修改尺寸、线宽和颜色并复制 TSX](preview.png)
 
@@ -113,7 +120,7 @@ node playground build --ci
 node --test playground/ci.test.mjs
 ```
 
-四个子命令依次用于只生成绑定、检查类型、在真实桌面窗口运行交互测试、生成本地应用包。都可去掉 `--ci` 或加 `--moonbit`。测试需要图形会话，Linux 无头环境可用 Xvfb。Windows 用例会主动搜索一次 Command Prompt，确认仅在提交查询后加载应用列表，全程不启动任何匹配项。最后一项只测试产物选择和校验，无需桌面。应用包包含示例目录的本机路径，仅用于开发。
+四个子命令依次用于只生成绑定、检查类型、在真实桌面窗口运行交互测试、生成本地应用包。都可去掉 `--ci` 或加 `--moonbit`。测试需要图形会话，Linux 无头环境可用 Xvfb。Windows 用例会主动搜索一次 Command Prompt，确认仅在提交查询后加载应用列表，全程不启动任何匹配项。最后一项测试产物选择、校验和版本配对，无需桌面。应用包包含示例目录的本机路径，仅用于开发。
 
 音频窗口测试通过本机临时 HTTP 服务验证响应结束前已播放。可单独运行 `node playground test --ci=RUN_ID --filter=AudioDeck` 或 `--filter=AudioStudio`。设 `PLAYGROUND_REQUIRE_AUDIO=1` 会将缺少输出设备视为失败。设 `PLAYGROUND_REQUIRE_GIT=1` 会要求 Git 能识别当前仓库。旧宿主会验证缺失时的提示。缺少文件导出或全部音频能力时，对应的进阶测试会报告跳过。仅有基础播放的版本还会验证混音和切换面板隐藏。
 

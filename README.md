@@ -1,14 +1,20 @@
 # Baldron OS 桌面宿主
 
-本仓固定 [NSH v0.10.0](https://github.com/longbridge/nsh/tree/138a434c038b0d7604eb8eaf82719aeb882629b2) 和 fff-search 0.12.1。[调研与计时](research/README.md) · [上游对照与维护](research/UPSTREAM.md)
+本仓固定 [NSH v0.11.1](https://github.com/longbridge/nsh/tree/9b9260cd8ce04e797729e424c6188f79715bce85) 和 fff-search 0.12.1。[调研与计时](research/README.md) · [上游对照与维护](research/UPSTREAM.md)
 
 ## 试用宿主
 
-在仓库根目录运行 `node playground --ci`，使用主分支的 Native 产物。试用分支新功能时，运行 `node playground --ci=RUN_ID`，把 RUN_ID 换成对应的 [Actions 运行编号](https://github.com/yuyi919/custom-nsh-host/actions/workflows/hosts.yml)。需要 NSH CLI 0.10.0、Node.js 和已登录的 GitHub CLI。`node playground` 使用锁定的预发布。打开「宿主信息」核对可用能力。详见 [Playground 启动、截图与测试](playground/README.md)。
+试用本分支的 Windows 或 Linux x64 Native，请安装 Node.js 22、npm 和[官方 NSH 0.11.1 CLI](https://github.com/longbridge/nsh/releases/tag/v0.11.1)，并登录 GitHub CLI。在仓库根目录执行下列命令，把 `RUN_ID` 换成[本分支已上传 Native 的运行编号](https://github.com/yuyi919/custom-nsh-host/actions/workflows/hosts.yml)。无需本地编译。
+
+```sh
+node playground --ci=RUN_ID
+```
+
+`node playground --ci` 跟随主分支，可能与开发分支版本不同。`node playground` 使用锁定的旧预发布，仍需 0.10.0 CLI。在「宿主信息」核对来源和可用能力。详见 [Playground 启动、截图与测试](playground/README.md)。
 
 ## 应用使用的 SDK
 
-应用实际使用的版本以其 `package.json` 和锁文件为准。[v0.0.3-dev.50217152568](https://github.com/yuyi919/custom-nsh-host/releases/tag/v0.0.3-dev.50217152568) 的 `nsh-host.tgz` 与 Windows、Linux x64 Native 来自[同一轮构建](https://github.com/yuyi919/custom-nsh-host/actions/runs/50217152568)，支持从 `baldron-nsh-native` 导入。该轮未发布 CLI、GPUI 或 macOS 构建。**官方 NSH 0.10.0 CLI 需另行安装**。
+应用实际使用的版本以其 `package.json` 和锁文件为准。[v0.0.3-dev.50217152568](https://github.com/yuyi919/custom-nsh-host/releases/tag/v0.0.3-dev.50217152568) 的 `nsh-host.tgz` 与 Windows、Linux x64 Native 来自[同一轮构建](https://github.com/yuyi919/custom-nsh-host/actions/runs/50217152568)，支持从 `baldron-nsh-native` 导入。该轮未发布 CLI、GPUI 或 macOS 构建。**这份预发布需要官方 NSH 0.10.0 CLI**。部分发布会沿用其他平台的旧包。切换版本时，按当前平台 `native-modules.json` 的 `nsh` 字段匹配 CLI，再生成类型和字节码。
 
 安装应用依赖后，在应用仓库根目录运行 `vp run nsh:setup`（SDK 命令为 `pnpm exec nsh-host setup`）。默认本地 Native 路径按 SDK 的 `package.json#nshPlatforms` 下载当前平台包，校验 SHA-256，缓存在 `node_modules/.cache/nsh-host`。应用启动脚本通过 `@yuyi919/nsh-host/runtime` 的 `selectHost()?.environment()` 取得 `NSH_RUNTIME` 并传给 CLI。单独执行 setup 不会修改父 shell。
 
@@ -49,7 +55,7 @@ async function increment(bytes: Uint8Array) {
 - 模块内部可用 SIMD、函数引用和 WasmGC。MoonBit 的普通 `wasm` 可兼容[上一版 Wasmi 实验](research/WASM.md)。使用 `wasm-gc` 时还需确认浏览器支持，GC 对象保留在模块内部。见[两种宿主的实测与复现](research/WASMTIME.md)。
 - 共同接口面向无 imports 的核心 Wasm。使用 i32、f32、f64 参数，允许无返回值或一个数值结果。读写要求模块导出名为 `memory` 的线性内存，按字节寻址并复制。暂不提供 WASI、JS 回调、i64、多返回值和 wasm-bindgen 胶水层。模块和单次读写分别限制为 8 MiB。
 - 仅运行可信的小型计算模块。调用同步执行，长任务会阻塞 UI。原生每实例最多一张 65,536 项表。一个线性内存和独立的 GC 堆各有 64 MiB 上限，编译器、机器码和宿主开销另计。启动函数及每次调用分别有 500 万 Wasmtime fuel，编译期间不计 fuel。浏览器遵循自身资源限制，没有等价的 fuel 保护。不要把此接口用作不可信代码的隔离工作区。
-- 使用官方 NSH 0.10.0 CLI、Python 3.12 和 npm 验证。执行 `python ci/smoke_wasm.py web --out target/wasm-web` 后用 HTTP 服务打开输出中的 WasmProbe，预期显示 `Wasm result 41 42 42`。解压 Native 构建包后执行 `python ci/smoke_wasm.py linux --runtime <解压目录>/runtime`，Windows 将 linux 换成 windows。示例打包本地 SDK，无需发布。
+- 使用与宿主配套的官方 CLI（本分支为 NSH 0.11.1）、Python 3.12 和 npm 验证。执行 `python ci/smoke_wasm.py web --out target/wasm-web` 后用 HTTP 服务打开输出中的 WasmProbe，预期显示 `Wasm result 41 42 42`。解压 Native 构建包后执行 `python ci/smoke_wasm.py linux --runtime <解压目录>/runtime`，Windows 将 linux 换成 windows。示例打包本地 SDK，无需发布。
 
 ## 可构建目标
 
@@ -106,7 +112,7 @@ gh workflow run hosts.yml --ref main \
   -f publish_targets=windows-x64-native
 ```
 
-本地运行 `python3 -m unittest discover -s ci` 和 `node --test sdk/test/*.test.mjs` 检查发布与 SDK 逻辑，测试不会实际发布。使用 Python 3.11 或更新版本。
+本地运行 `python3 -m unittest discover -s ci` 和 `node --test sdk/test/*.test.mjs playground/ci.test.mjs` 检查发布与 SDK 逻辑，测试不会实际发布。使用 Python 3.11 或更新版本。
 
 ## 完整发布与手动运行
 
@@ -132,7 +138,7 @@ nsh build --release -o .nsh/out
 
 CLI 与宿主静态注册相同模块。无需在应用的 nsh.json 声明该模块或安装 Cargo。保留输出目录中的 app.json 和资源。宿主按 NSH 的 runtime/<后端> 目录布局存放。开发时可用配套 CLI 执行 nsh run --target gpui，或将 gpui 换成已安装的 linux、macos、windows。若机器上设置过 NSH_RUNTIME，请将它指向解压后的 runtime 目录。首次 check 仍可能下载 TypeScript 检查工具。
 
-Fff.search 接收可信的绝对工作区目录和模糊查询，返回最多 50 个相对文件路径。首次查询在后台建立索引，等待上限 30 秒。进程复用最近一个目录的索引和文件监听，切换目录时替换。当前只做文件名和路径匹配，未开放全文 grep。原生文件访问绕过 JS 沙箱，仅加载可信 bundle，只把用户选择的目录交给搜索模块。Linux Native 直接依赖 GTK4 和 ALSA，使用 WebView 时才动态加载 WebKitGTK 6。GPUI 的图形和媒体依赖见[构建工作流](.github/workflows/hosts.yml)。产物是上游开发宿主，未签名，未公证。
+Fff.search 接收可信的绝对工作区目录和模糊查询，返回最多 50 个相对文件路径。首次查询在后台建立索引，等待上限 30 秒。进程复用最近一个目录的索引和文件监听，切换目录时替换。当前只做文件名和路径匹配，未开放全文 grep。原生文件访问绕过 JS 沙箱，仅加载可信 bundle，只把用户选择的目录交给搜索模块。Linux Native 直接依赖 GTK 4.14 及以上版本和 ALSA，使用 WebView 时才动态加载 WebKitGTK 6。GPUI 的图形和媒体依赖见[构建工作流](.github/workflows/hosts.yml)。产物是上游开发宿主，未签名，未公证。
 
 ## 新增模块与类型声明
 
@@ -152,7 +158,9 @@ python build.py native linux-x64
 python build.py gpui linux-x64
 ```
 
-prepare.py 校验上游提交，向 CLI 和四个宿主入口加入同一个 registry，再恢复两个工作区锁文件。nsh/ 是可再生成的源码目录。依赖变化后，先运行一次 prepare.py，分别对 native、nsh、nsh/crates/gpui 的 Cargo.toml 执行 cargo metadata --format-version 1，保存 native/Cargo.lock 并将后两个 Cargo.lock 分别复制到 locks/desktop.lock 和 locks/gpui.lock。再次运行 prepare.py 前先保存锁文件。升级 NSH 时还需更新标签、提交校验和注册位置，并同步应用版本。
+`prepare.py` 校验[固定版本和来源](ci/upstream.py)，向 CLI 和四个宿主入口加入同一个 registry，再恢复两个工作区锁文件。若 `nsh/` 仍是旧版，先把该目录移到其他位置再重新执行。`.nsh-deps/` 中的 Ghostty 由已校验的发行包生成，只调整两项 NSH 依赖版本。
+
+依赖变化后，先运行一次 prepare.py，分别对 native、nsh、nsh/crates/gpui 的 Cargo.toml 执行 cargo metadata --format-version 1，保存 native/Cargo.lock 并将后两个 Cargo.lock 分别复制到 locks/desktop.lock 和 locks/gpui.lock。再次运行 prepare.py 前先保存锁文件。升级 NSH 时同时核对官方 CLI 归档摘要、注册位置和 Playground 支持的版本。应用升级需配合对应平台已发布的宿主。
 
 CI 在 CLI 任务中运行 Rust 搜索测试、TSX 打包和无界面搜索测试。Windows 和 Linux Native 的窗口验证使用本次打包的二进制。GPUI 目前检查构建与打包。发布前请在目标机器实测窗口、图形驱动、系统依赖和 sidecar。NSH 按 Apache-2.0 发布，FFF 按 MIT 发布，分发时请保留相关许可并核查其余依赖许可。
 

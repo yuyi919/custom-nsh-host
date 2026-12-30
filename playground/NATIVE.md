@@ -1,6 +1,6 @@
 # 在 NSH 里使用终端、音频和文件工具
 
-这些接口注册在 `baldron-nsh-native`。先按[启动说明](README.md)选择 Native，检查「宿主信息」。开发分支可在仓库根目录运行 `node playground setup --ci=RUN_ID`，从对应宿主生成 `playground/node_modules/baldron-nsh-native/index.d.ts`。类型声明来自该平台的 `native-modules.json`。切换版本或清理依赖后重新生成，旧版宿主可能只支持其中一部分。
+这些接口注册在 `baldron-nsh-native`。先按[启动说明](README.md)选择 Native，检查「宿主信息」。开发分支可在仓库根目录运行 `node playground setup --ci=RUN_ID`，从对应宿主生成 `playground/node_modules/baldron-nsh-native/index.d.ts`。类型声明来自该平台的 `native-modules.json`。按其中的 `nsh` 字段选择相同版本的官方 CLI。切换版本或清理依赖后重新生成，旧版宿主可能只支持其中一部分。
 
 下方示例面向已确认导出的宿主。需要兼容旧版时参考 [Playground](src/native.ts)，用命名空间导入并检查成员。`AudioDeck` 等类要在卸载时调用 `dispose()`，`FileTools` 是提供异步方法的模块。
 
@@ -40,7 +40,7 @@ export function visibleText(chunks: Uint8Array[]) {
 
 - 尺寸为 1–1000 列、1–500 行。单次输入最多 16 KiB，队列满时调用报错。单次读取最多 32 KiB，空数组表示当前没有待取数据。
 - 子进程自然退出后继续排空尾部。检查 `isAlive()` 和 `isDrained()`，在进程退出后最多为尾部等 2 秒。切换标签或手动结束时释放 PTY。
-- 显示使用 NSH Canvas 和 richerfu 的 Ghostty 组件，PTY 由宿主管理。选型见 [ADR 1](../backlog/decisions/decision-1%20-%20保留-NSH-0.10-并按组件集成-Ghostty.md)。
+- 显示使用 NSH Canvas 和 richerfu 的 Ghostty 组件，PTY 由宿主管理。版本适配与选型见 [ADR 5](../backlog/decisions/decision-5%20-%20在-NSH-0.11.1-上复用-Ghostty-的已发布源码.md)。
 
 ## AudioDeck
 

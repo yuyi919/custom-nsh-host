@@ -10,12 +10,12 @@
 
 | 上游和基线 | 本仓关系 | 优先核对 |
 | --- | --- | --- |
-| [longbridge/nsh · v0.10.0](https://github.com/longbridge/nsh/tree/138a434c038b0d7604eb8eaf82719aeb882629b2) | [prepare.py](../prepare.py) 校验提交并修改生成目录 | nsh-cli 的 own_sets、runtime_nshm、rust_app；四个桌面入口的 registry；GPUI 工作区、字节码与运行时布局 |
+| [longbridge/nsh · v0.11.1](https://github.com/longbridge/nsh/tree/9b9260cd8ce04e797729e424c6188f79715bce85) | [prepare.py](../prepare.py) 校验提交并修改生成目录 | nsh-cli 的 own_sets、runtime、rust_app；四个桌面入口的 registry；GPUI 工作区、字节码与运行时布局 |
 | [dmtrKovalenko/fff · 0.12.1](https://github.com/dmtrKovalenko/fff/tree/a0ad633f6a2657752dab89b4819249a3115faaf6/crates/fff-core) | [native/Cargo.toml](../native/Cargo.toml) 精确锁定 fff-search | FilePicker、文件监听与取消、共享读锁、相对路径、溢出文件和删除标志 |
 | [native-shell/nsh-icon · 0.2.5](https://github.com/native-shell/nsh-icon/tree/e546129b6306c8b526b4b24d0364ed604eb6fad3) | 编译 nsh-icon，提取同版本 Lucide 的 TS 导出与两份许可证 | src/tsx.rs、sets/lucide 的 nsh.json、原生注册、tsx/index.ts、crate 发布内容和校验值 |
 | [shixiaozhong/VeloFiles](https://github.com/shixiaozhong/VeloFiles/tree/ee527aaa246f99d773057d28cfbda32c8eba0fc8/ext) | [quick-search](../quick-search/README.md) 复制改写自这个历史快照，MIT。其余五类功能在 [FileTools](../native/src/files) 独立实现 | apps.rs、matcher.rs、pinyin_util.rs；另读 index.rs、lib.rs 判断初始化和权限变化 |
 | [minifish-org/nsh-ghostty](https://github.com/minifish-org/nsh-ghostty/tree/43afd626f96de9f6bbfafe535898d2a0908afdac) | Rust 终端参考 | Cargo.toml、字节流、剪贴板约定、外部构建工具 |
-| [richerfu/nsh-ghostty](https://github.com/richerfu/nsh-ghostty/tree/f5df58f080ba6ea7e1049475663e61f06042393f) | 历史对照。已链接[新版 0.10.0](NATIVE-MODULES.md) 的 Canvas 组件 | native/src、TSX 导出、gpu 和 pty 特性、NOTICE |
+| [richerfu/nsh-ghostty · 0.10.0](https://github.com/richerfu/nsh-ghostty/tree/1492f0ec0e0b9571fed60edb29b1f0e62c175d9f) | [本地适配](../backlog/decisions/decision-5%20-%20在-NSH-0.11.1-上复用-Ghostty-的已发布源码.md)两项 NSH 依赖，保留发行包内的 Rust 源码 | native/src、TSX 导出、gpu 和 pty 特性、NOTICE |
 | [zsakvo/haiku](https://github.com/zsakvo/haiku/tree/2614c26c205f6ec45007bfa0fd05b1d7ee903c72/native) | 播放架构参考 | native/Cargo.toml、haiku-audio 的 player.rs 和 playback.rs，解码与设备错误如何分层 |
 
 ## 如何比较两个上游版本
@@ -33,11 +33,11 @@ git diff --stat "$base" "$candidate" -- ext/quick-search LICENSE
 git diff "$base" "$candidate" -- ext/quick-search/src/{apps,matcher,pinyin_util,index,lib}.rs
 ```
 
-对 NSH 选择明确的发行标签，用 `git rev-parse 'v0.10.0^{commit}'` 解析提交。对 crates.io 包，先下载目标版本的 .crate，核对发布索引 checksum，再查看包内 .cargo_vcs_info.json 的 git.sha1 和 path_in_vcs。以实际发布内容复查生成文件，Git 工作树可能缺少这些文件。不要只看默认分支的最新 README。
+对 NSH 选择明确的发行标签，用 `git rev-parse 'v0.11.1^{commit}'` 解析提交。对 crates.io 包，先下载目标版本的 .crate，核对发布索引 checksum，再查看包内 .cargo_vcs_info.json 的 git.sha1 和 path_in_vcs。以实际发布内容复查生成文件，Git 工作树可能缺少这些文件。不要只看默认分支的最新 README。
 
 ### 复算依赖规模
 
-以下复算针对历史提交。当前版本以 [TASK-5 的快照](NATIVE-MODULES.md)和 Cargo 锁文件为准。在历史快照下执行以下函数，参数为 Cargo.toml 路径。VeloFiles 的六个模块和 minifish-org 使用随仓库提交的锁文件。richerfu 此次解析到 nsh-core 0.7.2；若检出后没有 Cargo.lock，先在临时副本执行 cargo generate-lockfile 并保存生成文件，后续解析可能浮动。
+以下复算针对历史提交。当前版本以 [NSH 固定版本](../ci/upstream.py)、[上游对照](NATIVE-MODULES.md)和 Cargo 锁文件为准。在历史快照下执行以下函数，参数为 Cargo.toml 路径。VeloFiles 的六个模块和 minifish-org 使用随仓库提交的锁文件。richerfu 此次解析到 nsh-core 0.7.2；若检出后没有 Cargo.lock，先在临时副本执行 cargo generate-lockfile 并保存生成文件，后续解析可能浮动。
 
 ```bash
 set -o pipefail
@@ -68,7 +68,7 @@ done
 ## 宿主升级和验证顺序
 
 1. 在干净的宿主工作树升级。先保存已有 nsh/ 的人工修改，使用新工作树重新生成。只改生成目录会丢失修改。[prepare.py](../prepare.py) 对已有目录只校验 HEAD，且每次执行都会从 locks/ 恢复两个工作区的锁文件。
-2. 修改 NSH 标签、REV 和必要的补丁锚点。检查 macOS 的 nshm 功能开关不会重复注册 Icon。更新图标时同步两份版本、两份校验和、许可证与 TS 路径。更新 FFF 时检查 native 对文件列表和监听器的假设。
+2. 在 [ci/upstream.py](../ci/upstream.py) 固定 `NSH_VERSION`、`NSH_REV` 和官方 CLI 的归档摘要。核对 [prepare.py](../prepare.py) 的注册入口、[Playground 版本配对](../playground/versions.mjs)和旧预发布的可用性。0.11.1 已移除 macOS 原有的可选 Icon 注册分支，五个入口都应只注册一次。确认 Ghostty 能否直接支持目标版本。若仍需本地适配，核对上游校验值和两项依赖，确认三个工作区都只解析到同源的核心和组件库。更新图标时同步两份版本、两份校验和、许可证与 TS 路径。更新 FFF 时检查 native 对文件列表和监听器的假设。
 3. 从仓库根目录运行以下检查。仅在有意改变依赖时执行中间的锁文件刷新步骤，先保存结果再重新执行 prepare.py。
 
 ```bash
@@ -91,7 +91,7 @@ cargo tree --locked --manifest-path native/Cargo.toml --target x86_64-pc-windows
 cargo tree --locked --manifest-path native/Cargo.toml --target x86_64-unknown-linux-gnu --depth 1
 ```
 
-4. 在真实目标机运行 [build.py](../build.py)。例如 Windows x64 上依次执行 `python build.py cli windows-x64` 和 `python build.py native windows-x64`。按需要替换后端。检查 TSX 导入、Native 窗口、GPUI 窗口、图标可见性、sidecar、打包文件及许可。Linux 上解析 Windows 依赖树只能核对条件依赖，不能验证 Windows 编译。
+4. 先同步[仓库首页](../README.md)的版本与启动说明，`build.py` 会把它打包进每个归档。在真实目标机运行 [build.py](../build.py)。例如 Windows x64 上依次执行 `python build.py cli windows-x64` 和 `python build.py native windows-x64`。按需要替换后端。检查 TSX 导入、Native 窗口、GPUI 窗口、图标可见性、sidecar、打包文件及许可。Linux 上解析 Windows 依赖树只能核对条件依赖，不能验证 Windows 编译。
 5. 对照 [hosts.yml](../.github/workflows/hosts.yml) 选择最低成本的验证。文档改动可在普通工作分支本地检查。只测 Windows Native 时按 [README](../README.md#开发构建) 手动选择一项。原生声明变化时，可通过 build_targets 选择同平台的 CLI 和宿主。参考[手动预发布](../README.md#手动预发布)，用 publish_targets 挑选子集，也能按原运行编号复用产物。推送 v 开头的标签将触发正式发布，不能用作试跑。
 6. SDK 分发前分别记录发布工作流与 Native 构建提交，逐平台核对 SDK 的 nshPlatforms、校验值和模块清单。用官方 CLI 测试 setup 后的裸导入、类型检查和桌面调用。手动配对时核验同提交的定制 CLI 和宿主、SHA256SUMS、平台及后端。当前 SDK 使用公开下载，不读取 `NSH_HOST_TOKEN`。若通过[复合 Action](../action.yml)读取私有发布，需允许消费仓库访问 Action，并通过其 `token` 输入提供具备 Contents 读取权限的凭据。
 7. 在应用仓库独立核对官方 CLI、Web、GPUI、bytecode、脚本版本和开发文档。若试验定制宿主，在独立分支同时测纯 TSX 应用和有本地 Rust 依赖的应用。发现注册表错配时，SDK 路径先恢复已验证的 SDK 依赖和锁文件，手动配对路径再检查定制 CLI 与宿主是否来自同一提交，保留应用清单和锁文件以便复现。
@@ -100,7 +100,7 @@ cargo tree --locked --manifest-path native/Cargo.toml --target x86_64-unknown-li
 
 ## 终端、音频与文件的回归检查
 
-- 维护者使用 Zig 0.17.0、NSH 0.10.0 和[构建工作流](../.github/workflows/hosts.yml)对应的系统库。应用使用者只需选择预构建的 Native。复查 [crate 许可证收集](../ci/notices.py)、`GHOSTTY.lock`、终端 NOTICE、Symphonia 的 MPL 和源码清单。
+- Linux 与 Windows 维护者使用 Zig 0.17.0、NSH 0.11.1 和[构建工作流](../.github/workflows/hosts.yml)对应的系统库。应用使用者只需选择预构建的 Native。复查 [crate 许可证收集](../ci/notices.py)、`GHOSTTY.lock`、终端 NOTICE、Symphonia 的 MPL 和源码清单。
 - 先运行 `python3 -m unittest discover -s ci` 和 `node --test sdk/test/*.test.mjs playground/ci.test.mjs`。按上文运行锁定依赖的 Rust 测试。真实窗口检查用 `node playground test --ci=RUN_ID`。测试目标和先决条件见 [Playground](../playground/README.md)。
 - 在 Windows 验证 QuickSearch 懒加载、ConPTY 初始光标握手、退出时尾部文字和后台线程回收。没有默认音频设备的托管机器只验证缺少端点时的明确错误。在有扬声器的机器上设 `PLAYGROUND_REQUIRE_AUDIO=1`，分别听测本地、网络、循环和切换。
 - 在 Linux 用打包完成的 `dist/dschat-native-linux-x64.tar.gz` 运行 `python3 ci/smoke_playground.py`。它校验官方 CLI，启动临时 PulseAudio 空输出，以 FFmpeg 生成测试素材，并在 Xvfb 运行窗口。需要 OpenSSL、ALSA 的 PulseAudio 插件、`pactl` 和 `parec`。只在独立测试声卡中运行回录测试。检查日志中的 `Captured … frames` 与 `Virtual audio captured` 两项。
@@ -108,4 +108,4 @@ cargo tree --locked --manifest-path native/Cargo.toml --target x86_64-unknown-li
 
 ## 长期待办
 
-- [ ] 每次升级 [NSH](https://github.com/longbridge/nsh) 时，复查官方 CLI 能否直接读取第三方预构建宿主的模块描述、类型和图标资源。重点跟踪 `runtime_nshm`、`--describe-nshm`、bundler 的模块解析及 `nsh check`。保留 SDK 的 `setup`，直到 Windows 和 Linux 用官方 CLI 均能直接导入 `baldron-nsh-native`、`nsh-icon` 与 `nsh-icon-lucide`，并在不生成本地 Rust 宿主、不写入应用的 `node_modules` 模块入口的情况下通过类型检查和真实桌面调用。验证 Windows 的 QuickSearch 不会在导入时建立索引，确认本地 Rust 依赖仍可独立构建后，再评估是否移除适配代码。
+- [ ] 每次升级 [NSH](https://github.com/longbridge/nsh) 时，复查官方 CLI 能否直接读取第三方预构建宿主的模块描述、类型和图标资源。重点跟踪 `own_sets`、`ui_sets`、`rust_app`、bundler 的模块解析及 `nsh check`。旧版的 `runtime_nshm` 和 `--describe-nshm` 在 0.11.1 CLI 中已移除。保留 SDK 的 `setup`，直到 Windows 和 Linux 用官方 CLI 均能直接导入 `baldron-nsh-native`、`nsh-icon` 与 `nsh-icon-lucide`，并在不生成本地 Rust 宿主、不写入应用的 `node_modules` 模块入口的情况下通过类型检查和真实桌面调用。验证 Windows 的 QuickSearch 不会在导入时建立索引，确认本地 Rust 依赖仍可独立构建后，再评估是否移除适配代码。

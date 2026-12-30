@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-30T03:00:36Z'
-updated_date: '2026-12-30T03:09:02Z'
+updated_date: '2026-12-30T03:32:56Z'
 labels:
   - nsh
   - upgrade
@@ -14,8 +14,11 @@ references:
   - https://github.com/longbridge/nsh/releases/tag/v0.11.1
   - prepare.py
   - playground/run.mjs
+  - https://github.com/yuyi919/custom-nsh-host/actions/runs/52668564049
+  - https://github.com/yuyi919/custom-nsh-host/actions/runs/52670371920
 documentation:
   - research/NATIVE-MODULES.md
+  - backlog/decisions/decision-5 - 在-NSH-0.11.1-上复用-Ghostty-的已发布源码.md
 priority: high
 ordinal: 21000
 ---
@@ -43,4 +46,10 @@ ordinal: 21000
 
 <!-- SECTION:NOTES:BEGIN -->
 上游 v0.11.1 对应 9b9260cd8ce04e797729e424c6188f79715bce85。固定官方 Linux、Windows CLI 校验值。richerfu 的 nsh-ghostty 0.10.0 暂无兼容新版，准备阶段用已校验的本地副本适配两个正常依赖，逐一比对 20 份 Rust 文件均未改变。连续运行两次 prepare.py 的上游工作区差异相同。桌面、GPUI 和独立原生库各在 Windows x64、Linux x64 和 macOS ARM64 解析到单份本地 0.11.1 核心。Linux 常规测试通过 62 项，留出 5 项环境用例。Python、Node 各 12 项通过。Web 组件核验后在 Chromium 得到 Wasm result 41 42 42。复审指出相对 NSH_BIN 和同版本 nightly，已统一检查和启动的路径并补充版本测试。旧版 CLI 可正常打包，旧宿主和新版 CLI 混用会在写入绑定前终止。
+
+本地 Linux Debug 宿主 0.11.1 在 Node 22、官方 CLI 9b9260c 下通过含 MoonBit 和 WasmGC 的 9 项窗口测试。和 52605421620 的 Linux 0.10.0 对比，两个注册表的 exports 与 declarations 一致。干净应用单独设置 NSH_RUNTIME 报三个 TS2307 及 nsh-icon 的 UNRESOLVED_IMPORT。使用 SDK installBindings 后同源码通过检查、打包、Fff 搜索和图标窗口调用，未生成应用 Rust 工作区。四段文档示例与 Playground 的 TypeScript 严格检查通过。67 项隔离声卡回归全过，回录 115,200 帧、5 次回绕、0 静音帧。禁用默认特性时 62 项通过，Clippy 与格式检查通过。
+
+真实窗口发现新版 View 的 tooltip 字符串只会告警。四处提示统一使用 nsh/base.Tooltip，在 Lucide 用例中验证悬停出现 Orbit、移走后消失。0.11.1 调试宿主和已发布 0.10.0 宿主均通过该用例。上游 Ghostty 的配置同步和光标闪烁在调试构建中有 effect 写入信号提示，终端交互与回收已通过，未改写其 Rust 源码。
+
+独立复审通过。已明确 npm ci 初次安装与 NSH_HOST_DIR 自带 CLI 的行为。用 97aefc5 的 Linux 预构建运行修正提示后的 Playground，MoonBit 和 WasmGC 在内的 9 项窗口测试通过，已无 tooltip 协议告警。97aefc5 和 13b5c57 的原始 tar.gz 还附有升级前的首页说明，后续可复用的产物要连同根目录文档一起构建。CI 不发布。
 <!-- SECTION:NOTES:END -->
