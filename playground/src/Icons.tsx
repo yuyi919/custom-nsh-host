@@ -1,7 +1,7 @@
 import { Canvas, computed, signal, Text, View } from "nsh";
 import { Slider } from "nsh/base";
 import * as Lucide from "nsh-icon-lucide";
-import { Badge, Button, card, center, color, CopyButton, Field, focus, Glyph, Header, hint, label, mono, row, stacked } from "./ui";
+import { Badge, Button, card, center, color, CopyButton, Field, focus, Glyph, Header, hint, label, mono, row, stacked, Tip } from "./ui";
 
 const curated = [
   "Rocket", "Orbit", "Sun", "Moon", "Cloud", "Zap",
@@ -58,7 +58,7 @@ function Library() {
           <Each of={slice()}>
             {(name) => (
               <View role="button" testID={"icon-" + name()} accessibilityLabel={name()}
-                accessibilityState={{ selected: selected() === name() }} tooltip={name()} focusable
+                accessibilityState={{ selected: selected() === name() }} tooltip={<Tip text={name()} />} focusable
                 style={{ ...center, minWidth: 0, height: 57, cursor: "pointer", borderRadius: 11,
                   backgroundColor: selected() === name() ? color.tint : "#F7F8FC",
                   borderColor: selected() === name() ? color.accent : "#F0F1F7",

@@ -1,7 +1,7 @@
 import { Image, signal, Text, View } from "nsh";
 import { File, FileArchive, FileAudio, FileCode, FileImage, FileSpreadsheet, FileText, FileVideo, Folder, GitBranch, Link } from "nsh-icon-lucide";
 import { bytes, type GitReport, type DiskReport, type FilePreview } from "./tools";
-import { Badge, card, center, color, CopyButton, Glyph, hint, label, mono, row, stacked } from "./ui";
+import { Badge, card, center, color, CopyButton, Glyph, hint, label, mono, row, stacked, Tip } from "./ui";
 
 export const fileIcons: Record<string, string> = {
   text: FileText, table: FileSpreadsheet, archive: FileArchive, code: FileCode, audio: FileAudio,
@@ -83,7 +83,7 @@ export function Storage(props: { report: DiskReport }) {
         <View style={{ flex: 1, gap: 12, minWidth: 0 }}>
           <Text style={label}>最大的文件</Text>
           <Each of={disk().largest}>{(item) => (
-            <View style={{ ...row, gap: 8 }} tooltip={item().path}>
+            <View style={{ ...row, gap: 8 }} tooltip={<Tip text={item().path} />}>
               <Text style={mutedLine}>{item().path.split(/[\\/]/).pop()}</Text>
               <Text style={mono}>{bytes(item().bytes)}</Text>
             </View>

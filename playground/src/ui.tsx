@@ -1,5 +1,5 @@
 import { cleanup, Clipboard, signal, Text, View, windowSize, type JSX } from "nsh";
-import { Input } from "nsh/base";
+import { Input, Tooltip } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { Check, Copy, X } from "nsh-icon-lucide";
 
@@ -19,6 +19,16 @@ export const mono = { fontFamily: "monospace", fontSize: 13, color: color.ink } 
 export const focus = { outlineWidth: 2, outlineColor: "#A897FA", outlineOffset: 2 } as const;
 export const compact = () => windowSize().width < 980;
 export const stacked = () => windowSize().width < 820;
+
+export function Tip(props: { text: string }) {
+  return (
+    <Tooltip>
+      <View style={{ backgroundColor: color.ink, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 7, maxWidth: 360 }}>
+        <Text style={{ fontSize: 13, color: color.paper }}>{props.text}</Text>
+      </View>
+    </Tooltip>
+  );
+}
 
 // NSH's native Icon inherits its foreground from a text utility on its host.
 export function Glyph(props: { icon: string; size?: number; color?: string; stroke?: number }) {

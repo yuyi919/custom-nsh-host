@@ -3,7 +3,7 @@ import { Archive, ArrowUp, ChevronLeft, ChevronRight, Copy, Database, Eye, File,
 import { host } from "../generated/host";
 import { fileIcons, Preview, Repository, Storage } from "./FileViews";
 import { bytes, tools, type DiskReport, type FileEntry, type FilePage, type FilePreview, type GitReport, type Place } from "./tools";
-import { Badge, Button, card, center, color, CopyButton, Field, focus, Glyph, Header, hint, label, mono, row, stacked, Unavailable } from "./ui";
+import { Badge, Button, card, center, color, CopyButton, Field, focus, Glyph, Header, hint, label, mono, row, stacked, Tip, Unavailable } from "./ui";
 
 const places: Record<string, string> = {
   home: "主目录", documents: "文档", desktop: "桌面", downloads: "下载", music: "音乐",
@@ -209,7 +209,7 @@ export function Workbench() {
               <If when={!page()?.entries.length}><Text style={hint}>当前页没有可显示的条目。</Text></If>
               <View style={{ gap: 2 }}>
                 <Each of={page()?.entries ?? []}>{(item, i) => (
-                  <View testID={"tools-row-" + i()} role="button" focusable accessibilityLabel={item().name} tooltip={item().name}
+                  <View testID={"tools-row-" + i()} role="button" focusable accessibilityLabel={item().name} tooltip={<Tip text={item().name} />}
                     onPress={() => choose(item())} focusVisibleStyle={focus}
                     style={{ ...row, height: 43, gap: 10, borderRadius: 8, paddingHorizontal: 10, cursor: "pointer",
                       backgroundColor: source() === item().path ? color.tint : color.paper }}

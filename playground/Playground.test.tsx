@@ -7,6 +7,11 @@ const native = host.modules.find((set) => set.name === "baldron-nsh-native")!.ex
 test("Lucide selection, filtering and reset persist across tabs", async () => {
   const app = await desktop();
   await app.waitFor("id:icon-Rocket");
+  expect(app.texts()).not.toContain("Orbit");
+  await app.hover("id:icon-Orbit");
+  await app.waitUntil(() => app.texts().includes("Orbit"));
+  await app.hover("id:icon-search");
+  await app.waitUntil(() => !app.texts().includes("Orbit"));
   await app.press("id:icons-next");
   await app.press("id:icons-prev");
   await app.type("id:icon-search", "star");

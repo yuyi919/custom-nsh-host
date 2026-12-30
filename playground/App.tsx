@@ -2,7 +2,7 @@ import { type ScrollRef, mount, Scroll, signal, Text, View, windowSize } from "n
 import { Window } from "nsh/desktop";
 import { Files as Documents, Headphones, Boxes, Braces, ChevronRight, FolderSearch, LayoutGrid, Monitor, Radio, Terminal as TerminalIcon } from "nsh-icon-lucide";
 import { host } from "./generated/host";
-import { color, row, center, compact, focus, Glyph } from "./src/ui";
+import { color, row, center, compact, focus, Glyph, Tip } from "./src/ui";
 import { Icons } from "./src/Icons";
 import { Audio } from "./src/Audio";
 import { Terminal } from "./src/Terminal";
@@ -49,7 +49,7 @@ function Playground() {
         <View role="tablist" accessibilityLabel="原生能力" style={{ gap: 7 }}>
           <Each of={tabs}>
             {(tab) => (
-              <View testID={"tab-" + tab().id} role="tab" accessibilityLabel={tab().name} tooltip={compact() ? tab().name : undefined}
+              <View testID={"tab-" + tab().id} role="tab" accessibilityLabel={tab().name} tooltip={compact() ? <Tip text={tab().name} /> : undefined}
                 accessibilityState={{ selected: active() === tab().id }} focusable
                 onPress={() => activate(tab().id)} focusVisibleStyle={focus}
                 style={{ ...row, height: 46, paddingHorizontal: 13, gap: 12, borderRadius: 10, cursor: "pointer",
