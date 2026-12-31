@@ -122,8 +122,7 @@ const HIDE: &str = r#"(() => {
 fn snap(
     cdp: &mut Cdp<'_>,
     request: &Capture,
-    deadline: Instant,
-    stop: &AtomicBool,
+    after_load: impl FnOnce(&mut Cdp<'_>) -> Result<()>,
 ) -> Result<Snapshot> {
     cdp.attach()?;
     let (loader, body) = cdp.navigate(&request.url)?;
@@ -134,15 +133,7 @@ fn snap(
         raw.as_bytes().to_vec()
     };
     ensure!(source.len() <= 16 << 20, "原始 HTML 超过 16 MiB");
-    let until = Instant::now() + Duration::from_millis(request.options.wait_ms.into());
-    while Instant::now() < until {
-        alive(deadline, stop)?;
-        thread::sleep(
-            until
-                .saturating_duration_since(Instant::now())
-                .min(Duration::from_millis(50)),
-        );
-    }
+    after_load(cdp)?;
     cdp.verify_document(&loader)?;
     if request.options.hide_images {
         ensure!(
@@ -225,6 +216,27 @@ fn full_page(cdp: &mut Cdp<'_>) -> Result<Photo> {
 }
 
 pub(crate) fn capture(req: &Capture, stop: &AtomicBool) -> Result<Snapshot> {
+    capture_with_wait(req, stop, |_, deadline| {
+        let until = Instant::now() + Duration::from_millis(req.options.wait_ms.into());
+        while Instant::now() < until {
+            alive(deadline, stop)?;
+            thread::sleep(
+                until
+                    .saturating_duration_since(Instant::now())
+                    .min(Duration::from_millis(50)),
+            );
+        }
+        Ok(())
+    })
+}
+
+/// The post-load step is isolated from reading the original response and
+/// taking a snapshot. Both sides of it must still refer to the same loader.
+pub(crate) fn capture_with_wait(
+    req: &Capture,
+    stop: &AtomicBool,
+    wait: impl FnOnce(&mut Cdp<'_>, Instant) -> Result<()>,
+) -> Result<Snapshot> {
     let profile = crate::objects::private_tempdir("nsh-bookmarks-")?;
     let mut child = launch(profile.path())?;
     let (port, path) = port_file(&mut child, profile.path(), stop)?;
@@ -232,7 +244,7 @@ pub(crate) fn capture(req: &Capture, stop: &AtomicBool) -> Result<Snapshot> {
         + Duration::from_secs(60)
         + Duration::from_millis(req.options.wait_ms.into());
     let mut cdp = Cdp::connect(port, &path, deadline, stop)?;
-    let result = snap(&mut cdp, req, deadline, stop);
+    let result = snap(&mut cdp, req, |cdp| wait(cdp, deadline));
     cdp.close();
     // Let Chromium flush and reap its children before the process group fallback.
     for _ in 0..20 {

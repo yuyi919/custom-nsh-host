@@ -80,19 +80,21 @@ fn clean_after_server_shutdown() -> anyhow::Result<()> {
 #[ignore = "requires installed Chrome / Edge / Chromium"]
 fn reject_navigation_during_wait() -> anyhow::Result<()> {
     let next = Fixture::new(PAGE.into());
-    let first = Fixture::new(format!(
-        r#"<body>first<script>setTimeout(()=>location.assign("{}"),100)</script></body>"#,
-        next.url
-    ));
-    let r = crate::Capture {
+    let first = Fixture::new("<body>first</body>".into());
+    let request = crate::Capture {
         url: first.url.clone(),
         slugs: vec![],
-        options: crate::Options {
-            wait_ms: 700,
-            ..Default::default()
-        },
+        options: crate::Options::default(),
     };
-    let result = crate::browser::capture(&r, &AtomicBool::new(false));
-    assert!(result.err().is_some_and(|e| e.to_string().contains("跳转")));
+    // Force an actual second document after receiving the first response,
+    // without racing a JavaScript timer against OS scheduling and CDP startup.
+    let result = crate::browser::capture_with_wait(&request, &AtomicBool::new(false), |cdp, _| {
+        cdp.navigate(&next.url)?;
+        Ok(())
+    });
+    let Err(e) = result else {
+        anyhow::bail!("错误地混合保存了两份文档");
+    };
+    anyhow::ensure!(e.to_string().contains("跳转"), "未在文档检查处停止，{e:#}");
     Ok(())
 }
