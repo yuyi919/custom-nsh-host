@@ -1,4 +1,5 @@
 ---
+updated_date: '2026-12-31T10:39:26Z'
 id: decision-19
 title: 用分库的 LocalCatalog 统一 SQLite 真值、不可变对象和派生 SDR 倒排
 date: '2026-12-31T09:44:25Z'
@@ -20,6 +21,8 @@ TASK-22.1 延续 decision-7。Folio、记忆应用等需要可追溯对象、显
 
 <!-- SECTION:CONSEQUENCES:BEGIN -->
 索引空闲默认 120 秒主动释放。等待规范路径对应的关闭事件，Windows 按 heed 的文件 URL 规则处理别名。独占映射从 1 MiB 起步，MapFull 先退出事务，再以最大 8 MiB 步幅增长至 256 MiB。重建只触及已关闭的派生文件。应用在授权根内管理本地库，禁止外部进程在使用中改写或移动文件。
+
+HeedStore 允许多个并用句柄，保留原有容量策略。动态扩容只适用于 LocalCatalog 独占的派生环境。DIVE-MEM 等应用可使用入口提供的摘要和文档 ID 锚定来源，使用 setSdr 和 recall 显式指定应用特征空间。内建相似推荐只看词法、像素及可选 CLIP 特征，业务标签或双链不充当模型输出。修订水位能重建投影，不提供完整的逐事件审计日志。
 <!-- SECTION:CONSEQUENCES:END -->
 
 ## Alternatives

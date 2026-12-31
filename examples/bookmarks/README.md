@@ -63,7 +63,7 @@ node examples/bookmarks
 | macOS | `~/Library/Application Support/dev.baldron.bookmarks` |
 | Linux | `$XDG_DATA_HOME/dev.baldron.bookmarks`，默认 `~/.local/share/dev.baldron.bookmarks` |
 
-**备份前先退出应用**。一起复制 `library.id`、`catalog.sqlite` 及其 WAL 文件、`objects/`，恢复时使用同一套。可省略 `derived-postings/`。若身份校验不通过，检查备份的完整性。每库仅一个写入者。存档未加密，请只保存自己有权归档的内容，避免在浏览器中打开不可信的原始文件。
+**备份前先退出应用**。一起复制 `library.id`、`catalog.sqlite` 及其 WAL 文件、`objects/`，恢复时使用同一套。可省略 `derived-postings/`。若身份校验不通过，检查备份的完整性。每库仅一个写入者。存档未加密，请只保存自己有权归档的内容，避免在浏览器中打开不可信的原始文件。软删除会清空活动正文、业务字段和特征，但仍保留分类、关系说明和对象哈希等墓碑信息。清理索引不会移除这些信息。不再引用的文件若暂时被占用，会在下次打开时重试回收。
 
 从旧版迁移时先关闭旧进程并备份。指定含 `library.sqlite`、`library.id`、`pages/` 和可选 `images/` 的旧目录。旧版 Windows 默认在 `%LOCALAPPDATA%\dev.baldron.bookmarks`。新库和旧库在 Linux 上可共用应用数据根目录。
 
@@ -81,6 +81,21 @@ node examples/bookmarks --import-legacy="/absolute/path/to/dev.baldron.bookmarks
 - [宿主后台队列](../../native/src/storage/catalog/service.rs)串行化写操作。抓取、清洗及可选推理使用[按次启动的工具](src/main.rs)，临时工程仅授予这个可执行文件的 `process.execute`。清洗仅暂存已验证的 DOM，图像推理另取 WebP。Windows 运行期通过 process-wrap 配置 JobObject、KillOnDrop 和 CREATE_NO_WINDOW。Unix 使用进程组。Linux 在系统允许时回收分离的浏览器辅助进程。
 - NSH 原生 `Tree`、`TextView` 和 `Image` 负责目录、Markdown 与本机 WebP。正文不自动打开链接或加载外部图片。每页最多 12000 个 Unicode 字符，超长代码块可能在分页处断开。长图按宽度缩放后纵向滚动。
 - HTML 使用浏览器解码的响应正文，不含 HTTP 传输头。原始和渲染 HTML 各限 16 MiB，MHTML 限 64 MiB，清洗后正文限 4 MiB。全页截图超过 16000 像素单边或 2400 万像素时等比缩小。
+
+[宿主扩展说明](../../research/LOCAL-SEARCH.md#应用接入与-dive-mem-预留)列出了 DIVE-MEM 可复用的溯源、特征空间、关系和业务表扩展方式，以及按需工具的文件协议。
+
+## 平台验收
+
+[构建 52947847875](https://github.com/yuyi919/custom-nsh-host/actions/runs/52947847875) 使用提交 [e8fa994](https://github.com/yuyi919/custom-nsh-host/commit/e8fa9942587f96f5b9abf21d654fd2edcab62530) 和 NSH 0.11.1。产物在 Actions 保留期内可用 `node examples/bookmarks setup --ci=52947847875` 选取。过期后请选新的兼容构建。
+
+| 目标 | 结果 |
+| --- | --- |
+| [Windows x64 Native](https://github.com/yuyi919/custom-nsh-host/actions/runs/52947847875/job/163929932214) | 原生 102 项通过，另 2 项需要音频输出设备的测试跳过。QuickSearch 3 项、示例工具 8 项、Playground 13 项和 Folio 两组各 2 项窗口测试通过。含 Windows 映射关闭、扩容重开和 TTL 测试。 |
+| [Linux x64 Native](https://github.com/yuyi919/custom-nsh-host/actions/runs/52947847875/job/163929932276) | 原生 112 项、示例工具 9 项、Playground 13 项和 Folio 两组各 2 项窗口测试通过。另在本地用该产物和真实 CPU 模型跑通 `test --clip` 两项。 |
+| [Windows x64 GPUI](https://github.com/yuyi919/custom-nsh-host/actions/runs/52947847875/job/163929932248) | 宿主编译、打包和归档校验通过。未运行 GPUI 窗口，Folio 启动器选择 Native。 |
+| macOS | 本轮未构建或运行。 |
+
+两个 Native 任务都对本次打包的自定义宿主执行 `setup`、类型检查、应用打包、无工具权限浏览和完整归档。完整流程覆盖取消、仅 HTML、长图、Markdown、分类、双链、三种查询、重建和删除。Windows 未测试可选 CLIP。SDK 试打包和增量重放记录见[宿主验证](../../research/LOCAL-SEARCH.md#预构建验收)。
 
 ## 开发验证
 

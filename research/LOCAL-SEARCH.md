@@ -25,6 +25,26 @@ TASK-22 将 [Folio](../examples/bookmarks/README.md) 的存储迁入 [storage/ca
 - 默认空闲 120 秒后释放全文和映射，状态查询不续期。下次只增量补位表，全文从零开始。初始映射 1 MiB，达到 MapFull 后等事务退出，独占增长，单步最多 8 MiB，总量最多 256 MiB。常规 `HeedStore` 支持多句柄，不在读事务存活时调整映射。两者共用 Windows 规范路径关闭检查。
 - 业务模型可在显式授权后使用一次性工具。临时目录中的 `request.json`、`response.json` 和 `asset-角色.格式` 彼此隔离。NSH 的 `process.execute` 必须精确匹配由启动器设置的 `BALDRON_CATALOG_TOOL` 绝对路径。选择程序即信任它以当前用户身份运行。请勿从归档内容或不可信输入选择可执行文件。
 
+### 应用接入与 DIVE-MEM 预留
+
+以有权访问同一目录的消费者为边界。[可运行的调用示例](../playground/NATIVE.md#localcatalog)展示用同一个句柄保存文档、写入应用 SDR 和检索。跨应用同步、记忆提取器、权限委托和自动关系生成均未接入。
+
+| 需求 | 当前接口与约定 |
+| --- | --- |
+| 溯源 | 记录目录身份、文档 ID、附件角色与 BLAKE3 摘要。用 `get(id, 0)` 返回的 `entry.files` 查哈希。当正文清洗策略变化时原件标识不变。路径是本机位置，移动备份后可能改变。删除后库内保留锚点，但公开读取接口只返回活跃条目。 |
+| 编码演进 | 用 `setSdr(id, "memory", 1, code)` 写入特征。升级编码器时改版本，两个版本可并存。`recall("memory", 1, query, 20)` 只在相同空间、版本和位宽内按重叠数返回 ID。文档与特征的 ID 不能互换。 |
+| 组织与推荐 | `retag` 更新分类。`link` 写有向边，`links` 从同一条边读取两个方向。来源 `origin` 和操作者 `actor` 保持可追溯。`recommend` 使用内建词法、像素和可选语义码，应用自定义空间显式调用 `recall`。推荐只读，手动确认才写边。 |
+| 业务扩展 | `attributes` 适合每条不超过 32 KiB 的 JSON 对象。需要事务内约束与独立查询时，在 [schema.sql](../native/src/storage/catalog/schema.sql) 和存储层扩展受控业务表，沿用单写者、修订和删除流程。不要从另一个连接更新运行中的库。 |
+| 派生数据 | `CatalogStore` 给出一致快照，`SearchIndex` 通过文档最新状态追平。`rev` 是投影水位，连续编辑可能合并，不能充当逐事件审计日志。以后可在此 Env 加入 hannoy 命名库，持久化前还需定义向量来源、版本与重建流程。 |
+
+#### 处理器的文件协议
+
+进程的工作目录归宿主管理。输入为 `request.json`，输出为 `response.json`，根键使用 `result` 或 `error`。工具从标准输入读到 EOF 时结束进行中的工作。客户端调用参数和进程入口分别见 [Folio UI](../examples/bookmarks/ui/src/library.ts)、[宿主](../native/src/storage/catalog/tool.rs) 和[处理器](../examples/bookmarks/src/main.rs)。
+
+- `import` 收到业务参数 `parameters`，返回标题、业务属性、虚拟路径、可选正文与附件清单。每项为 `{role, format}`，文件名由这两个字段生成，宿主检查大小和内容并写入 CAS。返回值不允许指定任意文件路径。
+- `transform` 只接收所选 `roles` 中通过校验的文件副本。对照 `files` 判断哪些角色缺失。补丁可单独返回 `body`、`embedding` 或 `warning`，未提供正文就保留旧正文。处理失败可以从原件重试。
+- `project` 仅供显式启用语义查询的消费者使用，接收 `text` 并返回本地 CLIP 的 512 维文本向量。当前投影的编码语义对应固定模型。其他编码器使用不同的应用 SDR 空间，避免混合不可比较的表征。
+
 ## 为什么要区分两套编号
 
 SDR 的 101 代表一个活跃特征，文档 ID 101 代表某篇文档。只有先查特征对应的倒排表，才能把前者转换成后者。`searchFiltered` 先对命中任一查询特征的文档求并集，再和调用方给出的文档清单求交集。两边任一为空时返回空结果。这个清单是查询条件，应用仍要自行完成访问授权。
@@ -53,7 +73,19 @@ SDR 的 101 代表一个活跃特征，文档 ID 101 代表某篇文档。只有
 
 ## 预构建验收
 
-[09af973 的构建记录](https://github.com/yuyi919/custom-nsh-host/actions/runs/52824832878)对应本次实现。首轮分别下载三个归档并核对 GitHub 提供的 SHA-256。Windows 和 Linux Native 中的四个检索类声明一致，Windows 另有 QuickSearch。安装和试运行方式见 [Playground](../playground/README.md)。
+### TASK-22 · 共享目录和 Folio
+
+[自定义宿主实测](../examples/bookmarks/README.md#平台验收)覆盖 Native 模块、示例工具和窗口。用该轮的两份 Native 产物在本地试打 SDK，逐项比对 `LocalCatalog`、文档、关系和查询结果的声明，Windows 与 Linux 一致。两份包的注册表均保留原生搜索、Wasm 和图标能力。Windows 额外包含 `QuickSearch`。未发布本地试打包。
+
+在 Linux x64 上将试打的 SDK 离线安装到独立工程，从配套平台包生成模块和类型。用真实 Native 窗口写入 384 条约 2,000 字符的合成资料，四次分页读取，首次查询前两份索引均未打开。首次检索时每 10 毫秒调度的界面计时器触发了 22 次。连续 25 次热查询均未重放记录。改一个分类再删除一条后，两边都只处理两个变化，删除内容已搜不到。把 TTL 设为两秒，释放后首次检索重放 384 条当前状态（含一条墓碑），持久位表重放 0 条。手动清理后两边均可完整重建。该实验检查异步调度和数据一致性，计时不代表跨机器性能承诺。
+
+另一次窗口测试在两个命名空间中分别写入同号文档和不同版本的 SDR。第一个库对同一条边更新 16,385 次，超过历史标记保留数量。空闲关闭后重开，两份投影各处理 2 条文档状态，入链只显示最后一次说明。删除来源后入链与对应位命中均消失，第二个库的文档和自定义码仍可召回。重复打开同一个库的写句柄被拒绝。
+
+并发验收同时向五个库发起冷查询，四个取得名额，一个收到繁忙提示并在稍后重试成功。单个文档的 221 条关联分三页读出，110 条出链和 111 条入链无遗漏或重复。删除另一端后关联列表为空。
+
+### TASK-14 与 TASK-15 · 独立存储和向量类
+
+[09af973 的构建记录](https://github.com/yuyi919/custom-nsh-host/actions/runs/52824832878)对应早期独立类的实现。首轮分别下载三个归档并核对 GitHub 提供的 SHA-256。Windows 和 Linux Native 中的四个检索类声明一致，Windows 另有 QuickSearch。安装和试运行方式见 [Playground](../playground/README.md)。
 
 | 目标 | 结果与边界 |
 | --- | --- |

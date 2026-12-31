@@ -12,6 +12,8 @@ node playground --ci=RUN_ID
 
 `node playground --ci` 跟随主分支，可能与开发分支版本不同。`node playground` 使用锁定的旧预发布，仍需 0.10.0 CLI。在「宿主信息」核对来源和可用能力。详见 [Playground 启动、截图与测试](playground/README.md)。
 
+[Folio 书签示例](examples/bookmarks/README.md) 使用同一个自定义 Native 宿主。选择导出 `LocalCatalog` 的构建，执行 `node examples/bookmarks setup --ci=RUN_ID` 后用 `node examples/bookmarks` 启动。首次归档需本机 Chrome、Edge 或 Chromium，`setup` 会用 Rust 构建示例工具。只需浏览已有库时，两条命令都可加 `--no-tool`，Windows 首次仍需编译小型启动器。
+
 ## 应用使用的 SDK
 
 应用实际使用的版本以其 `package.json` 和锁文件为准。[v0.0.3-dev.50217152568](https://github.com/yuyi919/custom-nsh-host/releases/tag/v0.0.3-dev.50217152568) 的 `nsh-host.tgz` 与 Windows、Linux x64 Native 来自[同一轮构建](https://github.com/yuyi919/custom-nsh-host/actions/runs/50217152568)，支持从 `baldron-nsh-native` 导入。该轮未发布 CLI、GPUI 或 macOS 构建。**这份预发布需要官方 NSH 0.10.0 CLI**。部分发布会沿用其他平台的旧包。切换版本时，按当前平台 `native-modules.json` 的 `nsh` 字段匹配 CLI，再生成类型和字节码。
@@ -82,6 +84,8 @@ gh workflow run hosts.yml --ref main -f windows_native=true -f windows_gpui=fals
 ```
 
 需要其他组合时，填写 `build_targets` 覆盖三个默认勾选项。`full` 的优先级最高，勾选后构建全部九项。每个 CLI 任务运行搜索和 TSX 冒烟测试，Windows Native 任务另跑 quick-search 和原生模块测试。Windows 和 Linux Native 默认使用官方 CLI 检查、打包并运行 Playground。Linux 还用独立的虚拟声卡验证输出、运行含解码器和网络的集成测试。在本仓库手动调度时，上传后还会用 GitHub CLI 下载本次 Native 并检查绑定生成。可用 `playground_smoke=false` 跳过窗口、下载验证和这组 Linux 集成测试。
+
+手动勾选 `bookmarks_smoke` 会在所选的 Windows 和 Linux x64 Native 上独立验证 [Folio](examples/bookmarks/README.md#开发验证)。这一步使用当次的打包产物，覆盖无工具授权下的浏览和本机浏览器归档，不下载模型。默认关闭。
 
 ## 手动预发布
 
