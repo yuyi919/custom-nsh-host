@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-31T07:52:17Z'
-updated_date: '2026-12-31T07:55:11Z'
+updated_date: '2026-12-31T08:01:53Z'
 labels: []
 dependencies: []
 references:
@@ -37,4 +37,6 @@ ordinal: 38000
 1. 确认 NSH 0.11.1 组件、Windows 子进程与宿主锁文件基线。用独立决策记录集成、冷存储、检索、原生视图及分段验证。
 2. 依次实施并自测归档、阅读与内存全文、图像及混合召回，按实际覆盖记录限制。
 3. 隔离审查，复验原生交互和主干差异，记录运行方法。
+
+4. 按新增分层要求核对 CatalogStore 和 SearchIndex 边界。仅派生位倒排保存在 heed，验证双水位兼容和回收。
 <!-- SECTION:PLAN:END -->

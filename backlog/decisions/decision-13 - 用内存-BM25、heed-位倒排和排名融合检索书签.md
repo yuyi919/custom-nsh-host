@@ -1,19 +1,20 @@
 ---
+updated_date: '2026-12-31T08:01:51Z'
+title: 用内存 BM25、heed 位倒排和排名融合检索书签
 id: decision-13
-title: 书签以纯内存 BM25、稀疏位倒排和排名融合检索
 date: '2026-12-31T07:54:22Z'
 status: accepted
 ---
 ## Context
 
 <!-- SECTION:CONTEXT:BEGIN -->
-TASK-21.2、TASK-21.3。只输入文本，需要分别识别正文和画面。空闲时回收全部温索引，归档后可断网检索。
+TASK-21.2、TASK-21.3。以文本分别查正文和画面，空闲时销毁 Tantivy 并释放 heed 映射，按 decision-16 追平两个索引。
 <!-- SECTION:CONTEXT:END -->
 
 ## Decision
 
 <!-- SECTION:DECISION:BEGIN -->
-Tantivy create_in_ram 使用无词典中日韩相邻字对和字母数字词。正文和图片各有独立的 Roaring 位到文档倒排。默认把截图像素的颜色、明暗和布局映射到中英文视觉词对应的稀疏位。显式启用本机量化 CLIP 时，把文本与图像投影到相同的稀疏空间，保留独立特征版本。纯图像不读取标题作为召回依据。文本 BM25 和 SDR、视觉通道按排名融合，稳定处理并列。查询时懒建，变更后失效，空闲定时释放。后端接口隔离未来磁盘或 hannoy 实现。
+Tantivy create_in_ram 使用无词典中日韩相邻字对和字母数字词。文本、视觉词、语义向量分别映射为不同位域的 Roaring 倒排，存入同一个可丢弃 heed Env。默认用截图像素提取颜色、明暗和布局，与中英文视觉词映射到同一稀疏空间。可选本机量化 CLIP 对图片与查询做共同投影。纯图像模式只查画面。文本 BM25 与稀疏特征按排名融合，稳定处理并列。
 <!-- SECTION:DECISION:END -->
 
 ## Consequences

@@ -5,9 +5,10 @@
 - [ADR 10 · 用独立 Rust sidecar 驱动书签示例和本机浏览器](../../backlog/decisions/decision-10%20-%20用独立-Rust-sidecar-驱动书签示例和本机浏览器.md)
 - [ADR 11 · 用 SQLite 元数据和不可变文件保存书签快照](../../backlog/decisions/decision-11%20-%20用-SQLite-元数据和不可变文件保存书签快照.md)
 - [ADR 12 · 将 CDP 单次抓取与断网清洗分开](../../backlog/decisions/decision-12%20-%20将-CDP-单次抓取与断网清洗分开.md)
-- [ADR 13 · 书签以纯内存 BM25、稀疏位倒排和排名融合检索](../../backlog/decisions/decision-13%20-%20书签以纯内存-BM25、稀疏位倒排和排名融合检索.md)
+- [ADR 13 · 用内存 BM25、heed 位倒排和排名融合检索书签](../../backlog/decisions/decision-13%20-%20用内存-BM25、heed-位倒排和排名融合检索书签.md)
 - [ADR 14 · 用 NSH 原生文件树和双视图阅读个人归档](../../backlog/decisions/decision-14%20-%20用-NSH-原生文件树和双视图阅读个人归档.md)
 - [ADR 15 · 书签示例按归档、阅读、图文检索分阶段验收](../../backlog/decisions/decision-15%20-%20书签示例按归档、阅读、图文检索分阶段验收.md)
+- [ADR 16 · 用 rev 追平 SQLite 真值与可丢弃的 heed 和 Tantivy 索引](../../backlog/decisions/decision-16%20-%20用-rev-追平-SQLite-真值与可丢弃的-heed-和-Tantivy-索引.md)
 
 ## 分阶段验收
 

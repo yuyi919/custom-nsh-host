@@ -4,7 +4,7 @@ title: M3 用文本查询本地画面、正文及融合结果
 status: To Do
 assignee: []
 created_date: '2026-12-31T07:52:45Z'
-updated_date: '2026-12-31T07:55:15Z'
+updated_date: '2026-12-31T08:01:54Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -26,5 +26,5 @@ ordinal: 41000
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 持久化离线编码的文本和像素 SDR、小缩略图。相同正文不同截图能够凭画面区分，无截图不会凭正文命中图像模式。
-- [ ] #2 三个模式可通过 NSH 文本输入切换，验证纯内存位倒排、融合、过期重建及独立后端替换边界。
+- [ ] #2 NSH 可以用文本触发三种模式。SearchIndex 使用可丢弃的 heed 位倒排和内存全文。验证增量追平、删除、TTL 关闭映射、重新打开、按需扩容和独立重建。
 <!-- AC:END -->

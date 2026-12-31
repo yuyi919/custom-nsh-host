@@ -1,0 +1,17 @@
+{
+  "name": "Folio",
+  "id": "dev.baldron.bookmarks",
+  "version": "0.1.0",
+  "build": 1,
+  "entry": "App.tsx",
+  "appearance": "light",
+  "capabilities": {
+    "process": { "env": ["BOOKMARK_RPC", "BOOKMARK_SESSION"] },
+    "fs": { "read": ["${dataDir}/images"] },
+    "network": {
+      "http": [{ "host": "127.0.0.1", "methods": ["POST"], "paths": ["/rpc"], "schemes": ["http"] }]
+    },
+    "windows": { "kinds": ["normal"] }
+  },
+  "window": { "title": "Folio  ·  本地书签" }
+}
