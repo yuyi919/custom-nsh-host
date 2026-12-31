@@ -1,9 +1,7 @@
 //! Optional CPU-only Xenova/clip-vit-base-patch32, pinned offline. No runtime downloads.
-use super::features::{MAGNITUDE, SEMANTIC};
 use anyhow::{Context, Result, ensure};
 use image::{DynamicImage, imageops::FilterType};
 use ort::{session::Session, value::Tensor};
-use roaring::RoaringBitmap;
 use sha2::{Digest, Sha256};
 use std::{
     env, fs,
@@ -90,7 +88,7 @@ impl TextEncoder {
             session: load(&root, TEXT)?,
         }))
     }
-    pub fn encode(&mut self, text: &str) -> Result<RoaringBitmap> {
+    pub fn encode(&mut self, text: &str) -> Result<Vec<f32>> {
         let tokens = self
             .tokenizer
             .encode(text, true)
@@ -108,11 +106,15 @@ impl TextEncoder {
             .session
             .run(ort::inputs!["input_ids"=>Tensor::from_array(([1,ids.len()],ids))?])?;
         let (_, v) = outputs["text_embeds"].try_extract_tensor::<f32>()?;
-        project(v)
+        ensure!(
+            v.len() == 512 && v.iter().all(|x| x.is_finite()),
+            "无效的文本向量"
+        );
+        Ok(v.to_vec())
     }
 }
 
-pub(super) fn image(image: &DynamicImage) -> Result<Option<RoaringBitmap>> {
+pub(super) fn image(image: &DynamicImage) -> Result<Option<Vec<f32>>> {
     let Some(root) = folder() else {
         return Ok(None);
     };
@@ -154,57 +156,7 @@ pub(super) fn image(image: &DynamicImage) -> Result<Option<RoaringBitmap>> {
             *to += x / norm;
         }
     }
-    Ok(Some(project(&pooled)?))
-}
-
-// Deterministic signed sparse projections and winner-take-all sparsification.
-// A change in weights, crop policy or projection requires a new feature version.
-fn project(v: &[f32]) -> Result<RoaringBitmap> {
-    ensure!(
-        v.len() == 512 && v.iter().all(|x| x.is_finite()),
-        "无效的语义向量"
-    );
-    let mut seed = 0xb7e15163u32;
-    let mut scores = Vec::with_capacity(8192);
-    for i in 0..8192u32 {
-        let mut score = 0.;
-        for _ in 0..32 {
-            seed ^= seed << 13;
-            seed ^= seed >> 17;
-            seed ^= seed << 5;
-            let x = v[(seed as usize) & 511];
-            score += if seed & 512 != 0 { x } else { -x };
-        }
-        scores.push((score, i));
-    }
-    scores.select_nth_unstable_by(192, |a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-    let mut bits: RoaringBitmap = scores[..192].iter().map(|p| SEMANTIC + p.1).collect();
-    // Keep signed one-of-256 magnitude bins in the forward code ONLY. Inverting
-    // these near-unique values wastes space and makes adjacent bins unrelated.
-    let peak = v.iter().map(|x| x.abs()).fold(0f32, f32::max);
-    ensure!(peak > 0., "空语义向量");
-    for (d, &value) in v.iter().enumerate() {
-        let signed = (value * 127. / peak).round() as i32;
-        bits.insert(MAGNITUDE + d as u32 * 256 + (signed + 128) as u32);
-    }
-    Ok(bits)
-}
-
-pub(super) fn cosine(a: &RoaringBitmap, b: &RoaringBitmap) -> f32 {
-    let mut left = [0i32; 512];
-    let bins = |x: u32| ((x / 256) as usize, (x % 256) as i32 - 128);
-    let (mut dot, mut aa, mut bb) = (0, 0, 0);
-    for bit in a.range(MAGNITUDE..MAGNITUDE + 512 * 256) {
-        let (i, q) = bins(bit - MAGNITUDE);
-        left[i] = q;
-        aa += q * q;
-    }
-    for bit in b.range(MAGNITUDE..MAGNITUDE + 512 * 256) {
-        let (i, d) = bins(bit - MAGNITUDE);
-        dot += left[i] * d;
-        bb += d * d;
-    }
-    dot as f32 / ((aa as f32) * (bb as f32)).sqrt().max(1.)
+    Ok(Some(pooled.to_vec()))
 }
 
 #[cfg(test)]
@@ -226,30 +178,14 @@ mod tests {
         ));
         let a = image(&board)?.unwrap();
         let b = image(&red)?.unwrap();
-        let overlap = |q: &RoaringBitmap, d: &RoaringBitmap| (q & d).range(..MAGNITUDE).count();
-        let counts = (
-            overlap(&query, &a),
-            overlap(&query, &b),
-            overlap(&other, &a),
-            overlap(&other, &b),
-        );
-        eprintln!("query × pixels overlap {counts:?}");
-        assert_eq!(a.len(), 192 + 512);
-        assert!(counts.0 > 0 && counts.3 > 0);
-        let scores = (
-            cosine(&query, &a),
-            cosine(&query, &b),
-            cosine(&other, &a),
-            cosine(&other, &b),
-        );
-        eprintln!("reranked {scores:?}");
-        assert!(scores.0 > scores.1);
-        // CLIP alone did NOT distinguish solid red reliably. The image channel
-        // must use the measurable color predicate for this exact same input.
-        let red_query = super::super::features::visual_query("a solid red background").0;
-        assert!(!red_query.is_empty());
-        assert!(red_query.is_subset(&super::super::features::pixels(&red)));
-        assert!(red_query.is_disjoint(&super::super::features::pixels(&board)));
+        let cosine = |a: &[f32], b: &[f32]| {
+            let norm = |v: &[f32]| v.iter().map(|x| x * x).sum::<f32>().sqrt();
+            a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>() / (norm(a) * norm(b))
+        };
+        assert_eq!(a.len(), 512);
+        assert_eq!(b.len(), 512);
+        assert!(cosine(&query, &a) > cosine(&query, &b));
+        assert!(cosine(&other, &b).is_finite());
         Ok(())
     }
 }

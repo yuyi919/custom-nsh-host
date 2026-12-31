@@ -1,4 +1,5 @@
 ---
+updated_date: '2026-12-31T10:19:39Z'
 id: decision-18
 title: 由自定义桌面宿主管理目录，外部工具只做按需转换
 date: '2026-12-31T09:44:23Z'
@@ -19,7 +20,7 @@ TASK-22 解除 TASK-21 的宿主隔离限制。Folio 需要直接使用 baldron-
 ## Consequences
 
 <!-- SECTION:CONSEQUENCES:BEGIN -->
-普通操作没有端口、会话令牌或常驻子进程。工具独立构建，承担 CDP、dom_smoothie、htmd 和可选 ONNX 依赖。用 process-wrap 管理运行期工具及浏览器，Windows 配置 JobObject 和 CREATE_NO_WINDOW。信任边界包括获准执行的本地工具。转换失败仍可阅读已有档案并重试。
+普通操作没有端口、会话令牌或常驻子进程。CDP、dom_smoothie、htmd 和可选 ONNX 由独立工具承担。宿主只复制选定且通过校验的附件，清洗取 DOM，补算特征取 photo。保留原始正文及旧库来源标识。首次导入 v1/v2 时由启动器只读打开明确指定的库，逐条核对哈希，坏记录单独报告，重复导入跳过已存在的来源。运行期用 process-wrap 管理工具与浏览器，Windows 配置 JobObject、KillOnDrop 和 CREATE_NO_WINDOW。宿主锁定 11.0.0，以使用标准库 KillOnDrop 并保留与现有 Windows 依赖图的兼容。外部工具使用自己的 Cargo 锁。信任边界包括获准执行的本地工具。取消检查覆盖提交点，原件先落库，后续转换可独立重试。
 <!-- SECTION:CONSEQUENCES:END -->
 
 ## Alternatives

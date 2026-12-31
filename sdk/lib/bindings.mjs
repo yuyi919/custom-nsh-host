@@ -85,3 +85,13 @@ export function installBindings(dir, root = process.cwd()) {
   if (imports.includes("baldron-nsh-native")) warnStaleBinding(modules);
   console.log("NSH imports:", [...imports, "nsh-icon-lucide"].join(", "));
 }
+
+// Repository examples can use the same SDK subpath before an SDK is published.
+// Respect real dependency installations and never write through a scoped link.
+export function installCatalogEntry(root) {
+  const scope = join(root, "node_modules", "@yuyi919");
+  mkdirSync(scope, { recursive: true });
+  if (!lstatSync(scope).isDirectory()) throw Error("Unexpected link at " + scope);
+  const read = ext => readFileSync(new URL("./catalog." + ext, import.meta.url), "utf8");
+  writeEntry(scope, "nsh-host", {"catalog.js": read("mjs"), "catalog.d.ts": read("d.mts")});
+}

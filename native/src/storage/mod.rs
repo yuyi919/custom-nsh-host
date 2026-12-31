@@ -219,7 +219,7 @@ fn registry_declarations_keep_typed_results_and_native_references() {
         "setSdr(id: number, spaceId: string, version: number, code: Sdr): Promise<void>",
         "recall(spaceId: string, version: number, code: Sdr, limit: number): Promise<(number)[]>",
         "importFromTool(parameters: string): Promise<number>",
-        "transformWithTool(id: number, semantic: boolean): Promise<string | null>",
+        "transformWithTool(id: number, roles: (string)[], semantic: boolean): Promise<string | null>",
         "links(id: number, offset: number, limit: number): Promise<(CatalogEdge)[]>",
         "list(before: number, limit: number): Promise<CatalogList>",
         "static open(name: string): Promise<HeedStore>",

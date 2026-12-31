@@ -186,6 +186,17 @@ impl Catalog {
     }
 
     pub fn insert(&mut self, input: CatalogInput, stage: Option<&Path>) -> Result<Id> {
+        self.insert_checked(input, stage, || Ok(()))
+    }
+
+    // Preparing an immutable attachment may take longer than the tool itself.
+    // Cancellation wins until commit. Orphaned CAS objects join normal GC.
+    pub fn insert_checked(
+        &mut self,
+        input: CatalogInput,
+        stage: Option<&Path>,
+        active: impl Fn() -> Result<()>,
+    ) -> Result<Id> {
         let tags = normalize_slugs(input.slugs)?;
         let attributes = serde_json::to_string(&input.attributes)?;
         ensure!(
@@ -205,6 +216,7 @@ impl Catalog {
         let mut visual = None;
         let mut total = 0u64;
         for file in input.files {
+            active()?;
             let path = stage
                 .context("attachments require an import tool")?
                 .join(file.filename()?);
@@ -248,11 +260,17 @@ impl Catalog {
         }
         set_tags(&tx, id, &tags, "manual", "local", rev)?;
         sketch(&tx, id)?;
+        active()?;
         tx.commit()?;
         Ok(id)
     }
 
-    pub fn patch(&mut self, id: Id, patch: Patch) -> Result<()> {
+    pub fn patch(
+        &mut self,
+        id: Id,
+        patch: Patch,
+        active: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
         ensure!(
             patch
                 .body
@@ -284,6 +302,7 @@ impl Catalog {
                 &features::encode(&features::project(&vector)?)?,
             )?;
         }
+        active()?;
         tx.commit()?;
         Ok(())
     }

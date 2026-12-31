@@ -17,6 +17,22 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) fn private_tempdir(prefix: &str) -> Result<tempfile::TempDir> {
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o700));
+    }
+    builder.prefix(prefix);
+    #[cfg(test)]
+    let profile = builder.tempdir()?;
+    // The host also cleans the private job directory if we have to be killed.
+    #[cfg(not(test))]
+    let profile = builder.tempdir_in(env::current_dir()?)?;
+    Ok(profile)
+}
+
 fn executable() -> Result<PathBuf> {
     if let Some(file) = env::var_os("BOOKMARK_BROWSER") {
         let path = PathBuf::from(file);
@@ -237,7 +253,7 @@ pub(crate) fn capture_with_wait(
     stop: &AtomicBool,
     wait: impl FnOnce(&mut Cdp<'_>, Instant) -> Result<()>,
 ) -> Result<Snapshot> {
-    let profile = crate::objects::private_tempdir("nsh-bookmarks-")?;
+    let profile = private_tempdir("nsh-bookmarks-")?;
     let mut child = launch(profile.path())?;
     let (port, path) = port_file(&mut child, profile.path(), stop)?;
     let deadline = Instant::now()

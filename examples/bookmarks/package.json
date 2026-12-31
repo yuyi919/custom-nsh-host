@@ -1,0 +1,13 @@
+{
+  "name": "folio-native-example",
+  "private": true,
+  "type": "module",
+  "main": "run.mjs",
+  "scripts": {
+    "setup": "node run.mjs setup",
+    "dev": "node run.mjs dev",
+    "check": "node run.mjs check",
+    "test": "node run.mjs test"
+  },
+  "engines": { "node": ">=22.13" }
+}

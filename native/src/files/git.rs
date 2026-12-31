@@ -160,7 +160,7 @@ fn capture(cmd: Command, timeout: Duration, limit: usize) -> Result<Vec<u8>, Str
     cmd.wrap(ProcessGroup::leader());
     #[cfg(windows)]
     cmd.wrap(CreationFlags(
-        windows::Win32::System::Threading::CREATE_NO_WINDOW,
+        windows::Win32::System::Threading::CREATE_NO_WINDOW.0,
     ))
     .wrap(JobObject);
     let mut child = cmd.spawn().map_err(|_| "Git: cannot start executable")?;

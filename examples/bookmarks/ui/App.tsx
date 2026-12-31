@@ -7,6 +7,7 @@ import { Button, c, hint, row } from "./src/controls";
 import { SearchBar } from "./src/SearchBar";
 import { Explorer } from "./src/Explorer";
 import { Reader } from "./src/Reader";
+import { toolsAvailable } from "./src/fixture";
 import { phaseName } from "./src/api";
 
 function App() {
@@ -40,7 +41,10 @@ function App() {
           <Text style={{ ...hint, padding: 12 }}>{phaseName[state.job()?.phase ?? ""] ?? "正在更新归档"}</Text>
         </If>
         <If when={state.loading()}><Text style={{...hint, padding: 24}}>正在打开本地书签库…</Text></If>
-        <If when={state.adding()}>
+        <If when={state.adding() && !toolsAvailable}>
+          <Text testID="empty-reader" style={{...hint,padding:30}}>此目录暂无书签。启用归档工具后可以添加网页。</Text>
+        </If>
+        <If when={state.adding() && toolsAvailable}>
           <Scroll style={{flex: 1}}>
             <View style={{ paddingHorizontal: 26, paddingVertical: 30, alignItems: "center" }}>
               <View style={{ maxWidth: 660, width: "100%" }}>

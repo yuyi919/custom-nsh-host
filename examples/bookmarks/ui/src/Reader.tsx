@@ -1,5 +1,7 @@
-import { effect, Image, Scroll, type ScrollRef, signal, Text, View } from "nsh";
+import { computed, effect, Image, linkedSignal, Scroll, type ScrollRef, signal, Text, View } from "nsh";
 import { TextView } from "nsh/base";
+import { Links } from "./Links";
+import { toolsAvailable } from "./fixture";
 import { splitPaths } from "./api";
 import type { LibraryState } from "./library";
 import { Button, c, caption, Field, hint, row, title } from "./controls";
@@ -13,35 +15,24 @@ export function Reader(p: { state: LibraryState }) {
   const state = p.state;
   const item = () => state.current()!;
   const photo = () => item().photo;
-  const view = signal<"text" | "picture">("text");
-  const details = signal(false);
-  const confirm = signal(false);
-  const paths = signal("");
-  const width = signal(560);
-  const failed = signal("");
-  const loaded = signal(false);
-  let scroll: ScrollRef | null = null;
-  let previous = 0;
-  let previousPath: string | undefined;
-  effect(() => {
+  const view = linkedSignal<"text" | "picture">(() => {
     const current = state.current();
-    if (!current) return;
-    if (previous !== current.id || current.preferPhoto !== undefined) {
-      view.set((current.preferPhoto || !current.markdown) && current.photo ? "picture" : "text");
-      previous = current.id;
-    }
-    details.set(false);
-    confirm.set(false);
-    paths.set(current.slugs.join(", "));
-    scroll?.scrollTo({ y: 0, animated: false });
+    return current?.photo && (current.preferPhoto || !current.markdown) ? "picture" : "text";
   });
+  // A new selection invalidates edits, dialogs and the previous delete confirmation.
+  const closed = () => { state.current(); return false; };
+  const details = linkedSignal(closed);
+  const links = linkedSignal(closed);
+  const confirm = linkedSignal(closed);
+  const paths = linkedSignal(() => state.current()?.slugs.join(", ") ?? "");
+  const width = signal(560);
+  const visibleImage = computed(() => view() === "picture" ? state.current()?.photo?.path : undefined);
+  const failed = linkedSignal(() => { visibleImage(); return ""; });
+  const loaded = linkedSignal(() => { visibleImage(); return false; });
+  let scroll: ScrollRef | null = null;
   effect(() => {
-    const path = view() === "picture" ? state.current()?.photo?.path : undefined;
-    if (previousPath !== path) {
-      previousPath = path;
-      failed.set("");
-      loaded.set(false);
-    }
+    state.current();
+    view();
     scroll?.scrollTo({ y: 0, animated: false });
   });
 
@@ -59,10 +50,12 @@ export function Reader(p: { state: LibraryState }) {
           <Button compact id="picture" text={photo() ? "网页长图" : "未保存截图"} disabled={!photo()}
             active={view() === "picture"} onPress={() => view.set("picture")}/>
           <View style={{ flex: 1 }}/>
-          <Button compact id="rebuild" text="重新清洗" disabled={state.busy()}
-            onPress={() => void state.run({ op: "rebuild", id: item().id })}/>
+          <Button compact id="links" text="双向链接" active={links()}
+            onPress={() => { links.set(!links()); details.set(false); scroll?.scrollTo({y:0,animated:false}); }}/>
+          <If when={toolsAvailable}><Button compact id="rebuild" text="重新清洗" disabled={state.busy()}
+            onPress={() => void state.run({ op: "rebuild", id: item().id })}/></If>
           <Button compact id="details" text="归档信息" active={details()}
-            onPress={() => { details.set(!details()); confirm.set(false); }}/>
+            onPress={() => { details.set(!details()); links.set(false); confirm.set(false); scroll?.scrollTo({y:0,animated:false}); }}/>
         </View>
       </View>
       <Scroll ref={ref => { scroll = ref; }} style={{ flex: 1, minHeight: 0 }}>
@@ -70,6 +63,7 @@ export function Reader(p: { state: LibraryState }) {
           <If when={!!item().issue}>
             <Text style={{ ...hint, color: c.danger }}>{item().issue}</Text>
           </If>
+          <If when={links()}><Links state={state} id={item().id}/></If>
           <If when={details()}>
             <View style={{ backgroundColor: c.paper, borderRadius: 13, borderColor: c.line, borderWidth: 1, padding: 22, width: "100%", gap: 12 }}>
               <Text style={caption}>编辑虚拟分类</Text>
@@ -84,6 +78,7 @@ export function Reader(p: { state: LibraryState }) {
                 (item().options.hideImages ? "   ·   隐藏图片" : "") + "   ·   等待 " + item().options.waitMs + " ms"}</Text>
               <View selectable style={{ gap: 6 }}>
                 <Text style={hint}>{"原始 HTML   " + item().sourcePath}</Text>
+                <Text style={hint}>{"BLAKE3   " + item().sourceHash}</Text>
                 <Text style={hint}>{"渲染 HTML   " + item().domPath}</Text>
                 <If when={!!item().mhtmlPath}><Text style={hint}>{"MHTML   " + item().mhtmlPath}</Text></If>
                 <If when={!!photo()}><Text style={hint}>{"WebP   " + photo()?.path}</Text></If>
@@ -105,7 +100,7 @@ export function Reader(p: { state: LibraryState }) {
                     heading: { color: c.ink, fontWeight: 700 }, link: { color: c.accent } }}/>
               </If>
               <If when={!item().markdown}>
-                <Text style={hint}>原件已保存。点击「重新清洗」可以离线重试。</Text>
+                <Text style={hint}>{toolsAvailable ? "原件已保存。点击「重新清洗」可以离线重试。" : "原件已保存。下次启用归档工具后可重新清洗。"}</Text>
               </If>
               <If when={item().pages > 1}>
                 <View style={{ ...row, justifyContent: "space-between", gap: 8 }}>

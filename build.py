@@ -85,6 +85,8 @@ def main():
                            "links", "link", "unlink", "recommend", "setSdr", "recall"):
                 if f"  {method}(" not in declarations:
                     raise ValueError(f"Missing Native method {method}")
+            if "transformWithTool(id: number, roles: (string)[], semantic: boolean)" not in declarations:
+                raise ValueError("LocalCatalog is missing role-scoped transforms")
             path = target / "native-modules.json"
             path.write_bytes(description)
             archive.add(path, arcname=path.name)

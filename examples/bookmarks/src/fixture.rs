@@ -1,4 +1,3 @@
-use crate::catalog::{CatalogStore, CatalogWriter};
 use crate::test_site::{Fixture, PAGE};
 use std::sync::atomic::AtomicBool;
 
@@ -44,35 +43,30 @@ fn cdp_archive() -> anyhow::Result<()> {
 #[test]
 #[ignore = "requires installed Chrome / Edge / Chromium"]
 fn clean_after_server_shutdown() -> anyhow::Result<()> {
-    use crate::{Capture, browser, store::Writer};
-    let root = tempfile::tempdir()?;
-    let mut writer = Writer::open(root.path())?;
-    let fixture = Fixture::new(PAGE.into());
-    let req = Capture {
-        url: fixture.url.clone(),
-        slugs: vec!["dev/rust/lmdb".into()],
-        options: Default::default(),
-    };
-    let snap = browser::capture(&req, &AtomicBool::new(false))?;
-    let id = writer.save(&req, snap)?;
-    let before = writer.reader()?.detail(id, 0)?;
-    assert!(before.markdown.is_none() && before.mhtml_path.unwrap().is_file());
-    assert!(before.bookmark.photo.unwrap().path.is_file());
-    drop(fixture);
-    drop(writer);
-    let offline = Writer::open(root.path())?;
-    offline.clean(id)?;
-    offline.clean(id)?;
-    let after = offline.reader()?.detail(id, 0)?;
-    let json = serde_json::to_string(&after)?;
-    assert!(!json.contains("base64") && !json.contains("data:image") && json.len() < 4096);
-    let text = after.markdown.unwrap();
+    let stage = tempfile::tempdir()?;
+    let site = Fixture::new(PAGE.into());
+    let info = crate::import(
+        serde_json::json!({"url":site.url}),
+        stage.path(),
+        &AtomicBool::new(false),
+    )?;
+    assert!(info.to_string().len() < 4096 && !info.to_string().contains("base64"));
+    assert_eq!(
+        std::fs::read(stage.path().join("asset-source.html"))?,
+        PAGE.as_bytes()
+    );
+    assert!(stage.path().join("asset-photo.webp").is_file());
+    assert!(stage.path().join("asset-mhtml.mhtml").is_file());
+    drop(site);
+    let request = serde_json::json!({"roles":["dom"],"files":{"dom":"asset-dom.html","photo":"asset-photo.webp"},"semantic":false});
+    let offline = crate::transform(&request, stage.path())?;
+    assert_eq!(offline, crate::transform(&request, stage.path())?);
+    let text = offline["body"].as_str().unwrap();
     assert!(
         text.contains("离线检索")
             && text.contains("Page bottom")
             && !text.contains("Ignore navigation")
     );
-    assert_eq!(std::fs::read(after.source_path)?, PAGE.as_bytes());
     Ok(())
 }
 
@@ -96,5 +90,20 @@ fn reject_navigation_during_wait() -> anyhow::Result<()> {
         anyhow::bail!("错误地混合保存了两份文档");
     };
     anyhow::ensure!(e.to_string().contains("跳转"), "未在文档检查处停止，{e:#}");
+    Ok(())
+}
+
+#[test]
+fn independent_roles_retain_old_body_and_salvage_available_dom() -> anyhow::Result<()> {
+    let stage = tempfile::tempdir()?;
+    let photo_only = serde_json::json!({"roles":["photo"],"files":{},"semantic":true});
+    let patch = crate::transform(&photo_only, stage.path())?;
+    assert!(patch.get("body").is_none());
+    assert!(patch["warning"].as_str().unwrap().contains("截图"));
+    std::fs::write(stage.path().join("asset-dom.html"), PAGE)?;
+    let request = serde_json::json!({"roles":["dom","photo"],"files":{"dom":"asset-dom.html"},"semantic":true});
+    let patch = crate::transform(&request, stage.path())?;
+    assert!(patch["body"].as_str().unwrap().contains("离线检索"));
+    assert!(patch["warning"].as_str().unwrap().contains("截图"));
     Ok(())
 }

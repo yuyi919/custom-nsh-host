@@ -1,32 +1,41 @@
 # Folio · 本地书签
 
-用本机 Chrome、Edge 或 Chromium 保存网页，断网后在 NSH 原生窗口里看正文、看长图、查收藏。默认配置不需要模型。代码和 Cargo 锁文件都在这个示例里，启动时无需重编自定义宿主。
+Folio 用本机 Chrome、Edge 或 Chromium 归档网页。窗口运行在本仓库的 **NSH 0.11.1 自定义 Native 宿主**。目录、全文、画面检索、手动链接和阅读直接使用 `baldron-nsh-native`。日常浏览不需要常驻服务、模型或浏览器。
 
-## 启动
+## 从仓库根运行
 
-安装 Rust 1.92+、平台 C 工具链、[NSH 0.11.1 桌面 CLI](https://github.com/longbridge/nsh/releases/tag/v0.11.1) 和一个浏览器。Windows 推荐 MSVC 与 Visual Studio 的 C++ 桌面工作负载。首次构建需要获取 Cargo 依赖。
+准备 Node.js 22.13+、[NSH 0.11.1 CLI](https://github.com/longbridge/nsh/releases/tag/v0.11.1) 和已登录的 GitHub CLI。完整归档首次需 Rust 1.92+ 和平台 C 工具链（Windows 用 MSVC），本地只编译示例工具。Linux 使用桌面会话，需已安装自定义 Native 宿主的[系统依赖](../../README.md)。
+
+1. 在 [NSH desktop binaries](https://github.com/yuyi919/custom-nsh-host/actions/workflows/hosts.yml) 选择含 `LocalCatalog` 的本分支构建，把下方 `RUN_ID` 换成页面地址末尾的数字。也可将 `NSH_HOST_DIR` 设为**已解压**的 Native 产物根目录（含 `native-modules.json`、`icons/`、`runtime/`），此时去掉 `--ci=RUN_ID`，无需 GitHub CLI。
+2. 运行以下命令。第一次 `setup` 校验自定义宿主、生成编辑器声明、构建按需工具并记住 CI 产物。后续直接运行第二行。
 
 ```sh
-cd examples/bookmarks
-cargo run --locked
+node examples/bookmarks setup --ci=RUN_ID
+node examples/bookmarks
 ```
 
-应用会启动 Rust 本地服务和 `nsh run`。NSH 只获准读取库内图片目录并向本次会话的回环端口发送请求。直接在 `ui/` 启动 NSH 会缺少本地服务。修改 TSX 后重启示例即可。
+[启动器](run.mjs)复用 Playground 的产物选择和摘要校验，通过 SDK 的 `plan` 设置 `NSH_RUNTIME`，在临时工程安装实际二进制的模块映射与声明，再调用 `nsh dev`。界面源码变化会同步过去。版本、导出或清单不匹配时会停止。直接执行 `nsh run` 会绕开这条链路。更新 Rust 工具后重跑 `setup`。切换到最新主干产物可用 `--ci`，前提是主干已包含相应导出。
 
-| 可选环境变量 | 用途 |
+| 运行选项或环境变量 | 用途 |
 | --- | --- |
-| `NSH_BIN` | NSH CLI 可执行文件的绝对路径。默认在 PATH 里找 `nsh` |
-| `BOOKMARK_BROWSER` | 浏览器可执行文件的绝对路径。默认查 Windows 常用安装位置、macOS Applications 或 Linux PATH |
-| `BOOKMARK_TTL_SECONDS` | 无查询时释放检索引擎的秒数，默认 120，可设 1–3600 |
+| `--no-tool` | 关掉新增归档、重新清洗和推理，移除进程授权。阅读、分类、编辑关系、三模式基础检索和删除仍可用。首次在 Windows 会构建用于管理 CLI 的小型启动器 |
+| `--clip` | 显式启用[离线 CLIP](docs/clip.md)。先配置本地模型与 ONNX Runtime，启动时也要带此参数 |
+| `NSH_BIN` | CLI 可执行文件的绝对路径，默认从 PATH 找 `nsh` |
+| `FOLIO_TOOL` | 使用自己提供的可信 `folio-tool` 绝对路径，跳过工具编译。须与所选功能匹配 |
+| `BOOKMARK_BROWSER` | 本机浏览器可执行文件绝对路径，默认探测系统安装位置 |
+| `BOOKMARK_TTL_SECONDS` | 检索空闲释放时间，默认 120，范围 1–3600 秒 |
 
 ## 保存和阅读
 
 1. 点击「新建归档」，输入完整的 HTTP(S) 地址。虚拟分类可以填 `dev/rust/lmdb, design/ui`。用斜杠分层，多个路径用逗号隔开，留空进入「未分类」。同一条收藏可在多处显示，按时间浏览时只出现一次。
 2. 按本次需求勾选隐藏图片，或设置页面加载完成后的额外等待时间（0–60000 毫秒，默认 0）。正常归档保存原始 HTML 响应正文、渲染后的 DOM、MHTML 和 WebP 全页长图。「跳过截图，仅归档 HTML」只保存前两项，额外等待归零。
 3. 保存后从左侧文件树打开收藏，切换「阅读正文」和「网页长图」。用「归档信息」改分类、查看文件位置或确认删除。最后一条引用删除后才会回收共享文件。
-4. 快照提交成功后，后台单独清洗正文、生成缩略图和稀疏特征。清洗失败仍保留原件。「重新清洗」只读取已有文件，适用于断网重试和启用模型后补算已有截图。
+4. 保存快照时宿主计算像素特征和缩略图。提交成功后，后台单独清洗正文并更新文本特征。清洗失败仍保留原件。「重新清洗」只读取已有文件，适用于断网重试和启用模型后补算已有截图。
+5. 打开「双向链接」，按标题、分类或编号找目标，也可点「相似推荐」。添加说明并点「建立链接」后才会写入。目标会显示入链，双方均可跳转或移除关系，正文保持原样。
 
 浏览器只在新增归档时启动。每次使用新建的临时配置和 CDP 端口，无需提供个人浏览器的登录信息。登录墙、框架、严格的页面样式策略和未触发的懒加载会影响结果。等待期间跨文档跳转会中止保存。隐藏图片只影响显示，原始文件仍可能含有图片和链接。
+
+![Folio 中的一条手动出链、关联说明与推荐入口](docs/links.png)
 
 ## 用文字搜索
 
@@ -44,36 +53,45 @@ cargo run --locked
 
 上图来自 NSH Linux 窗口测试。示例网页由测试进程在回环地址提供。
 
-## 备份与索引
+## 存储、备份与旧库
 
-| 系统 | 数据目录 |
+新库位于 `${dataDir}/baldron-search/db-folio/catalog/`。开发模式的应用 ID 是 `dev.baldron.bookmarks`。实际文件位置可以在「归档信息」核对。
+
+| 系统 | 默认 `dataDir` |
 | --- | --- |
-| Windows | `%LOCALAPPDATA%\dev.baldron.bookmarks` |
+| Windows | `%APPDATA%\dev.baldron.bookmarks` |
 | macOS | `~/Library/Application Support/dev.baldron.bookmarks` |
 | Linux | `$XDG_DATA_HOME/dev.baldron.bookmarks`，默认 `~/.local/share/dev.baldron.bookmarks` |
 
-**备份前先退出应用。** 把 `library.id`、`library.sqlite` 及同名 WAL 文件、`pages/`、`images/` 一起复制。恢复时使用同一份备份，省略 `derived-postings/`。遇到身份不匹配先核对备份，避免用空库覆盖原件。每个目录只允许一个实例。个人存档未加密，请只保存自己有权归档的内容，避免在浏览器直接打开不可信的原始归档。
+**备份前先退出应用**。一起复制 `library.id`、`catalog.sqlite` 及其 WAL 文件、`objects/`，恢复时使用同一套。可省略 `derived-postings/`。若身份校验不通过，检查备份的完整性。每库仅一个写入者。存档未加密，请只保存自己有权归档的内容，避免在浏览器中打开不可信的原始文件。
 
-左下角「索引」可查看冷热状态。点击「清理索引缓存」会释放内存、关闭映射并删除受管派生文件，保留全部归档。下次搜索自动重建。Windows 报文件占用时先关闭其他实例，等待映射释放。不要在应用运行时手动移动或删除映射文件。
+从旧版迁移时先关闭旧进程并备份。指定含 `library.sqlite`、`library.id`、`pages/` 和可选 `images/` 的旧目录。旧版 Windows 默认在 `%LOCALAPPDATA%\dev.baldron.bookmarks`。新库和旧库在 Linux 上可共用应用数据根目录。
 
-### 数据流与边界
+```sh
+node examples/bookmarks --import-legacy="/absolute/path/to/dev.baldron.bookmarks"
+```
 
-- [真值存储](src/catalog.rs)由 SQLite 实现。变更在事务内分配递增的 `rev`。每个书签保留最新状态或删除标记。原件按 BLAKE3 去重，先写 CAS 再提交目录。SQLite 只保存正文、元数据、每条记录的 SDR 和不超过 32 KiB 的缩略图。高清图留在磁盘，TSX 只收到路径、宽高等元数据。
-- [检索引擎](src/index/mod.rs)首次查询才打开。Tantivy 使用 `create_in_ram`、无词典 Bi-gram 和 BM25。heed 的单个 Env 承载可丢弃的 Roaring 位倒排、正向码和水位，预留同一 Env 的其他命名库给将来的 hannoy。两者独立追平，空闲释放后全文从零重建，位表只补差量。近期 16384 个变更各有一个短标记，旧索引超出窗口、历史分叉或版本不符时会重新构建。
-- [映射管理](src/index/postings.rs)从 1 MiB 起步，写满时回滚事务，再按需扩容，单次最多增加 8 MiB，总上限 256 MiB。达到上限可先清理缓存以消除空页。重建后仍超限时需减少库规模或调整实现。空闲关闭会等待 heed 的关闭事件。
-- [后台线程](src/workers.rs)分别负责读、写和检索。抓取、清洗、SDR、索引和查询都在 Rust 端执行。写操作串行，冷建按 SQLite 一致性读快照分批进行。Windows 上通过 [process-wrap](src/child.rs) 为 NSH 和浏览器配置 JobObject、KillOnDrop 和 CREATE_NO_WINDOW。Unix 使用独立进程组。Linux 在系统允许时还会回收分离的辅助进程。在限制进程回收的容器里，建议为容器启用 init。
+启动器只对显式指定的 v1/v2 数据库制作临时副本，工具按条校验原件哈希。已存在的来源按旧库标识和原编号跳过，损坏的记录会单独报告，可修复后再运行。保留原始时间、分类、抓取参数和已有 Markdown。旧索引无需迁移，启用 `--clip` 时可以单独补算截图。导入结束后下次正常启动即可。
+
+## 宿主边界与限制
+
+- [LocalCatalog](../../native/src/storage/catalog/mod.rs) 维护 SQLite 真值和不可变的 BLAKE3 文件。正文和小缩略图进入 SQLite，HTML、MHTML 与大图留在 CAS。跨桥仅传分页正文、路径、尺寸和元数据。分类与显式边记录来源和操作者。删除保留修订墓碑与哈希锚点，最后一个活跃引用消失后回收文件。
+- [索引](../../native/src/storage/catalog/search.rs) 在首次查询或请求推荐时懒打开。内存 FTS5 用无词典双字分词和 BM25，heed 存按空间及编码版本隔离的 Roaring 位倒排，两个投影按各自的 `rev` 追平。空闲时释放映射和全文缓存。点击「索引」可查看或清理派生数据，下一次搜索再从 SQLite 重建。
+- [映射管理](../../native/src/storage/environment.rs) 从 1 MiB 起步，写满后退出事务再独占扩容，单次最多 8 MiB，总上限 256 MiB。达到上限可先清理缓存以消除空页。重建后仍超限时需缩小数据规模。普通多句柄 `HeedStore` 保留原容量策略。
+- [宿主后台队列](../../native/src/storage/catalog/service.rs)串行化写操作。抓取、清洗及可选推理使用[按次启动的工具](src/main.rs)，临时工程仅授予这个可执行文件的 `process.execute`。清洗仅暂存已验证的 DOM，图像推理另取 WebP。Windows 运行期通过 process-wrap 配置 JobObject、KillOnDrop 和 CREATE_NO_WINDOW。Unix 使用进程组。Linux 在系统允许时回收分离的浏览器辅助进程。
 - NSH 原生 `Tree`、`TextView` 和 `Image` 负责目录、Markdown 与本机 WebP。正文不自动打开链接或加载外部图片。每页最多 12000 个 Unicode 字符，超长代码块可能在分页处断开。长图按宽度缩放后纵向滚动。
 - HTML 使用浏览器解码的响应正文，不含 HTTP 传输头。原始和渲染 HTML 各限 16 MiB，MHTML 限 64 MiB，清洗后正文限 4 MiB。全页截图超过 16000 像素单边或 2400 万像素时等比缩小。
 
 ## 开发验证
 
-在 `examples/bookmarks` 执行。下列抓取测试只访问本机临时网页，窗口测试也使用独立的临时书签库。
+在仓库根运行。抓取和窗口测试仅访问本机临时网页，窗口测试使用隔离目录。桌面测试需要可用显示环境。设置 `BOOKMARK_TEST_SHOTS` 为目录可保存窗口实拍。
 
 ```sh
-cargo test --locked
-cargo test --locked --lib -- --include-ignored --test-threads=1
-cargo run --locked -- --test-ui
-nsh check ui
+cargo test --locked --manifest-path examples/bookmarks/Cargo.toml --bin folio-tool -- --include-ignored --test-threads=1
+node examples/bookmarks check
+node examples/bookmarks build
+node examples/bookmarks test --no-tool
+node examples/bookmarks test
 ```
 
-窗口测试需要桌面或有图形支持的隔离显示环境。可将环境变量 `BOOKMARK_TEST_SHOTS` 设为已存在的绝对目录，保存测试窗口截图。测试检查归档选项、分类树、Markdown、长图解码、三种模式、清理索引后重建和删除。更多内容见[架构决策与分阶段验收](DECISIONS.md)及[本地 CLIP 验证](docs/clip.md)。
+`build` 只在 `examples/bookmarks/target/out/` 生成应用包，运行时仍需匹配的自定义宿主和工具授权。手动触发宿主 CI 时勾选 `bookmarks_smoke`，会在 Windows 和 Linux Native 上解包本次产物并执行上述验证。GPUI 仅核对构建，模型测试见[本地 CLIP](docs/clip.md)。架构演进和 Backlog 记录见[决策索引](DECISIONS.md)。

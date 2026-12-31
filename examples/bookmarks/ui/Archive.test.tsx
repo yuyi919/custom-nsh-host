@@ -1,13 +1,48 @@
 import { expect, open, test } from "nsh/test";
-import { fixtureUrl, screenshotDir } from "./src/fixture";
+import { fixtureUrl, screenshotDir, semantic, legacy, toolsAvailable } from "./src/fixture";
 
-test("archive, browse, search and read via the real sidecar", async () => {
-  const app = await open("./App.tsx", { width: 1160, height: 790, network: "live" });
+test("custom host exposes working LocalCatalog and Sdr classes", async () => {
+  const app = await open("./CatalogProbe.tsx", { width: 600, height: 240 });
+  await app.waitFor("LocalCatalog + Sdr · verified", {timeout: 12000});
+}, 25000);
+
+if (legacy) test("import archived snapshots without visiting the original site", async () => {
+  const app = await open("./App.tsx", {width:1160,height:790});
+  await app.waitFor("id:saved",{timeout:30000});
+  await app.waitUntil(() => app.texts().join("").includes("原文件保持不变"), {timeout:30000});
+  expect(app.texts().join(" ")).toContain(legacy!.ids.length + " 条收藏");
+  await app.press("id:details");
+  await app.waitUntil(() => app.texts().join("").includes("BLAKE3"));
+}, 70000);
+
+if (!toolsAvailable) test("browse without an installed helper or a process grant", async () => {
+  const app = await open("./App.tsx", {width:1160,height:790});
+  await app.waitFor("id:empty-reader");
+  await app.press("id:index-info");
+  await app.waitFor("检索引擎已释放");
+  await app.type("id:query","笔记");
+  await app.press("id:search");
+  await app.waitFor("没有匹配的归档");
+  await app.waitFor("检索引擎已加载", {timeout: 5000});
+}, 20000);
+
+if (toolsAvailable && !legacy) test("archive, browse, link and search through the custom Native host", async () => {
+  const app = await open("./App.tsx", { width: 1160, height: 790 });
   const take = async (name: string) => {
     if (screenshotDir) await app.screenshot(screenshotDir + "/" + name + ".png");
   };
   await app.waitFor("id:url", { timeout: 5000 });
   await app.type("id:url", fixtureUrl);
+  await app.clear("id:wait");
+  await app.type("id:wait", "60000");
+  await app.press("id:save");
+  await app.waitFor("id:cancel");
+  await app.wait(1200);
+  await app.press("id:cancel");
+  await app.waitFor("id:new", {timeout:15000});
+  expect(app.texts().join(" ")).toContain("0 条收藏");
+  await app.clear("id:wait");
+  await app.type("id:wait", "0");
   await app.type("id:slug", "dev/rust/lmdb, design/ui");
   await take("capture");
   await app.press("id:hide");
@@ -22,7 +57,7 @@ test("archive, browse, search and read via the real sidecar", async () => {
   await app.clear("id:wait");
   await app.type("id:wait", "500");
   await app.press("id:save");
-  await app.waitFor("id:saved", { timeout: 30000 });
+  await app.waitFor("id:saved", { timeout: 60000 });
   await take("reader");
   expect(app.texts().join(" ")).toContain("短暂的读事务");
   await app.press("id:picture");
@@ -55,8 +90,24 @@ test("archive, browse, search and read via the real sidecar", async () => {
   await app.type("id:url", fixtureUrl);
   await app.press("id:html");
   await app.press("id:save");
-  await app.waitFor("未保存截图", {timeout: 30000});
+  await app.waitFor("未保存截图", {timeout: 60000});
   await app.waitFor("未分类");
+  await app.press("id:links");
+  await app.waitFor("id:recommend");
+  await app.press("id:recommend");
+  await app.waitUntil(() => app.texts().join("").includes("SDR"));
+  await app.type("id:link-note", "离线参考");
+  await app.press("id:link-1");
+  await app.waitFor("id:outgoing-0");
+  await app.waitFor("离线参考");
+  await take("links");
+  await app.press("id:follow-1");
+  await app.waitFor("网页长图");
+  await app.press("id:links");
+  await app.waitFor("id:incoming-0");
+  await app.press("id:unlink-0");
+  await app.waitFor("0 条关联");
+  await app.press("id:links");
   await app.type("id:query", "红色");
   await app.press("id:search");
   await app.waitFor("没有匹配的归档", {timeout: 12000});
@@ -64,13 +115,25 @@ test("archive, browse, search and read via the real sidecar", async () => {
   await app.waitFor("id:image-ready", {timeout: 10000});
   await app.waitFor("搜索结果  1");
   await take("image-match");
+  if (semantic) {
+    await app.clear("id:query");
+    await app.type("id:query","a graphic poster with curved lines");
+    await app.press("id:search");
+    await app.waitFor("本地 CLIP 语义相似度排序", {timeout:30000});
+    await app.waitFor("id:result-0");
+    await take("semantic");
+    await app.clear("id:query");
+    await app.type("id:query","红色");
+    await app.press("id:search");
+    await app.waitFor("按截图的颜色、明暗或布局筛选");
+  }
   await app.press("id:mode-hybrid");
   await app.waitFor("id:body", {timeout: 8000});
   await app.waitFor("搜索结果  1");
   await app.clear("id:query");
   await app.type("id:query", "检索");
   await app.press("id:search");
-  await app.waitFor("id:result-1", {timeout: 12000});
+  await app.waitFor("id:result-1", {timeout: semantic ? 40000 : 12000});
   await take("hybrid");
   await app.press("id:index-info");
   await app.waitFor("检索引擎已加载", {timeout: 5000});
@@ -81,7 +144,7 @@ test("archive, browse, search and read via the real sidecar", async () => {
   await app.press("id:mode-text");
   await app.type("id:query", "检索");
   await app.press("id:search");
-  await app.waitFor("id:result-1", {timeout: 12000});
+  await app.waitFor("id:result-1", {timeout: semantic ? 40000 : 12000});
   await app.press("id:clear");
   await app.press("id:switch-list");
   await app.press("id:result-0");
@@ -97,4 +160,4 @@ test("archive, browse, search and read via the real sidecar", async () => {
   await app.press("id:delete");
   await app.waitFor("id:url");
   expect(app.texts().join(" ")).toContain("0 条收藏");
-}, 110000);
+}, 200000);

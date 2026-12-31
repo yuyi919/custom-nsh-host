@@ -70,7 +70,11 @@ impl Catalog {
     }
 
     /// Verified copies keep processor writes away from the immutable store.
-    pub fn stage(&self, id: Id, dest: &Path) -> Result<serde_json::Value> {
+    pub fn stage(&self, id: Id, dest: &Path, roles: &[String]) -> Result<serde_json::Value> {
+        ensure!(
+            (1..=8).contains(&roles.len()) && roles.iter().all(|s| valid_name(s)),
+            "select one to eight valid attachment roles"
+        );
         exists(&self.db, id)?;
         let mut q = self
             .db
@@ -79,8 +83,15 @@ impl Catalog {
         let mut names = serde_json::Map::new();
         while let Some(row) = rows.next()? {
             let role: String = row.get(0)?;
+            if !roles.contains(&role) {
+                continue;
+            }
             let key: String = row.get(1)?;
-            let data = self.objects.read(&key)?;
+            // Only verified inputs may leave the CAS. The processor decides which
+            // requested roles are required and can still use intact siblings.
+            let Ok(data) = self.objects.read(&key) else {
+                continue;
+            };
             let file = Attachment {
                 role: role.clone(),
                 format: key[65..].to_string(),

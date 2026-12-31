@@ -100,6 +100,8 @@ export async function addNote() {
 - `setSdr` 和 `recall` 参数中的空间名、正整数编码版本和 SDR 宽度必须一致。空间名为 1–64 个 ASCII 字母、数字、连字符或下划线。每篇文档最多 32 个应用特征槽，共 65,536 个激活位。同槽写入空 SDR 可移除旧码。
 - `search` 的模式为 `text`、`image` 或 `hybrid`，第三个参数控制语义查询工具。全文和视觉词都在宿主运行。查询、推荐、召回与列表每次最多返回 200 项。`indexInfo()` 只读缓存状态，`resetIndex()` 清理派生索引，保留真值。
 
+- 外围处理器可选。启动器设置 `BALDRON_CATALOG_TOOL` 绝对路径并在 `process.execute` 精确授权。用 `importFromTool(JSON.stringify(parameters))` 提交快照。后续可以调用 `transformWithTool(id, ["dom"], false)` 单独清洗，或传 `["photo"], true` 补算语义向量。每次只复制所选且哈希校验通过的附件。应用自行决定支持哪些角色和转换。用 `cancelTool()` 请求取消，已提交的快照保持可读。
+
 ## Ghostty 终端
 
 `GhosttySession` 可以脱离窗口解析 UTF-8 字节和 VT 序列。把分块数据交给 `writeBytes`，避免把跨块字符分别解码。

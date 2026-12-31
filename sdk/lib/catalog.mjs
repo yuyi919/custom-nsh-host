@@ -3,6 +3,7 @@
 export function requireCatalog(manifest) {
   const registry = manifest?.sets?.find(s => s.specifier === "baldron-nsh-native");
   if (!registry?.exports?.some(e => e.name === "LocalCatalog") ||
+      !registry.declarations?.includes("transformWithTool(id: number, roles: (string)[], semantic: boolean)") ||
       !["setSdr", "recall", "importFromTool", "transformWithTool", "links", "recommend", "resetIndex"]
         .every(method => registry.declarations?.includes("  " + method + "("))) {
     throw Error("This host lacks baldron-nsh-native.LocalCatalog. Select a recent custom Native build.");

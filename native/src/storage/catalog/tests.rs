@@ -243,6 +243,7 @@ fn same_text_distinct_pixels_semantics_and_no_photo() -> Result<()> {
             embedding: Some(vector.clone()),
             ..Patch::default()
         },
+        || Ok(()),
     )?;
     assert!(
         e.store
@@ -251,7 +252,8 @@ fn same_text_distinct_pixels_semantics_and_no_photo() -> Result<()> {
                 Patch {
                     embedding: Some(vector.clone()),
                     ..Patch::default()
-                }
+                },
+                || Ok(()),
             )
             .is_err()
     );
@@ -404,7 +406,11 @@ fn staged_objects_cannot_shadow_control_files() -> Result<()> {
     }
     let id = e.store.insert(value, Some(from.path()))?;
     fs::write(into.path().join("request.json"), "control")?;
-    let mapping = e.store.stage(id, into.path())?;
+    let mapping = e.store.stage(
+        id,
+        into.path(),
+        &["request".into(), "response".into(), "con".into()],
+    )?;
     for role in ["request", "response", "con"] {
         let file = mapping[role].as_str().unwrap();
         assert_eq!(fs::read_to_string(into.path().join(file))?, role);
@@ -421,5 +427,74 @@ fn staged_objects_cannot_shadow_control_files() -> Result<()> {
         .filename()
         .is_err()
     );
+    Ok(())
+}
+
+#[test]
+fn cancel_during_ingest_or_patch_rolls_back_revision_and_content() -> Result<()> {
+    let root = tempdir()?;
+    let src = tempdir()?;
+    let mut e = open(root.path())?;
+    let item = staged("cancelled", "body", src.path(), [9, 9, 9])?;
+    let checks = std::cell::Cell::new(0);
+    let before = e.store.list(0, 10)?.rev;
+    let result = e.store.insert_checked(item, Some(src.path()), || {
+        checks.set(checks.get() + 1);
+        anyhow::ensure!(checks.get() <= 2, "cancelled at commit");
+        Ok(())
+    });
+    assert_eq!(result.unwrap_err().to_string(), "cancelled at commit");
+    assert_eq!(e.store.list(0, 10)?.rev, before);
+    assert!(e.store.list(0, 10)?.items.is_empty());
+    let id = e.store.insert(input("kept", "old body"), None)?;
+    let before = e.store.list(0, 10)?.rev;
+    assert!(
+        e.store
+            .patch(
+                id,
+                Patch {
+                    body: Some("new body".into()),
+                    ..Patch::default()
+                },
+                || anyhow::bail!("cancelled")
+            )
+            .is_err()
+    );
+    assert_eq!(e.store.list(0, 10)?.rev, before);
+    assert_eq!(e.store.get(id, 0)?.body.as_deref(), Some("old body"));
+    Ok(())
+}
+
+#[test]
+fn stage_only_verified_requested_inputs_despite_unrelated_corruption() -> Result<()> {
+    let root = tempdir()?;
+    let from = tempdir()?;
+    let into = tempdir()?;
+    let mut e = open(root.path())?;
+    let mut row = staged("title", "body", from.path(), [0, 0, 90])?;
+    for (role, ext) in [("dom", "html"), ("mhtml", "mhtml")] {
+        let file = Attachment {
+            role: role.into(),
+            format: ext.into(),
+        };
+        fs::write(from.path().join(file.filename()?), role)?;
+        row.files.push(file);
+    }
+    let id = e.store.insert(row, Some(from.path()))?;
+    for f in e.store.get(id, 0)?.entry.files {
+        if f.role == "mhtml" {
+            fs::remove_file(f.path)?;
+        } else if f.role == "photo" {
+            fs::write(f.path, "corrupt")?;
+        }
+    }
+    for roles in [vec!["dom".into()], vec!["dom".into(), "photo".into()]] {
+        assert_eq!(
+            e.store.stage(id, into.path(), &roles)?,
+            json!({"dom":"asset-dom.html"})
+        );
+        assert_eq!(fs::read(into.path().join("asset-dom.html"))?, b"dom");
+        assert_eq!(fs::read_dir(into.path())?.count(), 1);
+    }
     Ok(())
 }

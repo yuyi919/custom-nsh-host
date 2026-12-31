@@ -1,14 +1,9 @@
 import { cleanup, computed, effect, signal, untracked } from "nsh";
 import type { LibraryState } from "./library";
-import { rpc } from "./api";
+import { semantic } from "./fixture";
+import type { CatalogHits as Results, CatalogIndexInfo as Info } from "baldron-nsh-native";
 
 type Mode = "text" | "image" | "hybrid";
-type Results = {
-  ids: number[]; notice: string | null;
-  update: { rev: number; fullTextChanges: number; postingChanges: number };
-};
-type Info = { warm: boolean; ttlSeconds: number };
-
 export function search(state: LibraryState) {
   const input = signal("");
   const active = signal("");
@@ -47,7 +42,7 @@ export function search(state: LibraryState) {
     if (!text) return;
     resetDone.set(false);
     try {
-      const result = await rpc<Results>({ op: "search", query: { text, mode: mode() } });
+      const result = await (await state.catalog).search(text, mode(), semantic, 200);
       if (serial !== key) return;
       results.set(result);
       if (selectFirst && result.ids.length && !state.busy()) {
@@ -71,7 +66,7 @@ export function search(state: LibraryState) {
     resetting.set(true);
     clear();
     try {
-      await rpc({ op: "resetIndex" });
+      await (await state.catalog).resetIndex();
       if (!disposed) resetDone.set(true);
     } catch (e) {
       if (!disposed) state.error.set(String(e));
@@ -91,7 +86,7 @@ export function search(state: LibraryState) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const check = async () => {
       try {
-        const status = await rpc<Info>({ op: "indexInfo" });
+        const status = await (await state.catalog).indexInfo();
         if (!stopped) info.set(status);
       } catch {
         if (!stopped) info.set(null);

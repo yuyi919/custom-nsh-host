@@ -1,4 +1,4 @@
-//! The standalone sidecar owns all its direct children through process-wrap.
+//! The one-shot capture tool owns all its direct children through process-wrap.
 //! Chromium can double-fork helpers such as crashpad into another process
 //! group. In containers PID 1 may not reap those helpers. Adopt them here.
 //! Never consume an exit status still owned by a Child wrapper.

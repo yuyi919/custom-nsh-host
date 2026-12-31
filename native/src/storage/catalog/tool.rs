@@ -99,7 +99,7 @@ impl Drop for Child {
         if !matches!(self.0.try_wait(), Ok(Some(_))) {
             // EOF gives the processor a chance to release its own subprocesses.
             drop(self.0.stdin().take());
-            let deadline = Instant::now() + Duration::from_secs(2);
+            let deadline = Instant::now() + Duration::from_secs(8);
             while Instant::now() < deadline && matches!(self.0.try_wait(), Ok(None)) {
                 thread::sleep(Duration::from_millis(25));
             }
@@ -156,7 +156,8 @@ impl Invocation {
             .wrap(process_wrap::std::CreationFlags(
                 windows::Win32::System::Threading::CREATE_NO_WINDOW.0,
             ))
-            .wrap(process_wrap::std::JobObject);
+            .wrap(process_wrap::std::JobObject)
+            .wrap(process_wrap::std::KillOnDrop);
         let mut child = Child(
             wrapped
                 .spawn()
@@ -193,23 +194,25 @@ pub(super) async fn transform(
     control: &Controller,
     service: &super::service::Service,
     id: u32,
+    roles: Vec<String>,
     semantic: bool,
 ) -> Result<Option<String>, String> {
     let task = control.start().await?;
-    let (task, files) = service
+    let (task, files, roles) = service
         .call(move |e| {
-            let files = e.store.stage(id, task.path())?;
-            Ok((task, files))
+            task.active()?;
+            let files = e.store.stage(id, task.path(), &roles)?;
+            Ok((task, files, roles))
         })
         .await?;
     let (task, patch) = task
-        .run::<Patch>(serde_json::json!({"action":"transform","files":files,"semantic":semantic}))
+        .run::<Patch>(serde_json::json!({"action":"transform","roles":roles,"files":files,"semantic":semantic}))
         .await?;
     service
         .call(move |e| {
             task.active()?;
             let warning = patch.warning.clone();
-            e.store.patch(id, patch)?;
+            e.store.patch(id, patch, || task.active())?;
             Ok(warning)
         })
         .await

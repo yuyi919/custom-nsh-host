@@ -3,3 +3,4 @@
 *.ort
 *.sqlite*
 /models/
+/ui/node_modules/

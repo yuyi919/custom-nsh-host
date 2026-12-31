@@ -1,5 +1,5 @@
 [package]
-name = "nsh-bookmarks"
+name = "folio-tool"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.92"
@@ -14,25 +14,18 @@ clip = ["dep:ort", "dep:sha2", "dep:tokenizers"]
 
 [dependencies]
 anyhow = "1"
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 base64 = "0.22"
 blake3 = "1.8"
-dirs = "6"
-getrandom = "0.4"
-heed = { version = "=0.23.1", default-features = false }
+dom_smoothie = "0.20"
 htmd = "0.8"
 image = { version = "0.25", default-features = false, features = ["webp", "png"] }
 ort = { version = "=2.0.0-rc.12", optional = true, default-features = false, features = ["std", "load-dynamic", "api-24"] }
-process-wrap = { version = "11.1", features = ["std"] }
-roaring = "=0.11.5"
-rusqlite = { version = "0.44", features = ["bundled"] }
+process-wrap = { version = "11.1", features = ["std","propagate-thread-death"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = { version = "0.10", optional = true }
-tantivy = { version = "0.27", default-features = false }
 tempfile = "3"
 tokenizers = { version = "0.22.2", default-features = false, features = ["fancy-regex"], optional = true }
-tokio = { version = "1", features = ["macros","rt-multi-thread","net","sync","signal","time"] }
 tungstenite = "0.29"
 url = "2.5"
 
@@ -41,6 +34,13 @@ nix = { version = "0.32", features = ["process"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.101", features = ["Win32_System_Threading"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+dirs = "6"
+
+[dev-dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+tokio = { version = "1", features = ["macros","rt-multi-thread","net","sync","signal","time"] }
 
 [profile.dev]
 debug = 0

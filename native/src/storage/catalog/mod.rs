@@ -331,19 +331,22 @@ impl LocalCatalog {
             .service
             .call(move |e| {
                 task.active()?;
-                e.store.insert(input, Some(task.path()))
+                e.store
+                    .insert_checked(input, Some(task.path()), || task.active())
             })
             .await
     }
 
-    /// Reprocess stored objects, retaining the previous body and features on failure.
+    /// Copy only the selected, verified roles to the processor. A partial patch
+    /// retains the previous body or features when an independent input is missing.
     pub async fn transform_with_tool(
         this: Instance<Self>,
         id: u32,
+        roles: Vec<String>,
         semantic: bool,
     ) -> Result<Option<String>, String> {
         let session = Self::session(&this)?;
-        tool::transform(&session.tools, &session.service, id, semantic).await
+        tool::transform(&session.tools, &session.service, id, roles, semantic).await
     }
 
     /// Request cancellation of the current processor. No I/O on the engine thread.

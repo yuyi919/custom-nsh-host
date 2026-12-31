@@ -1,4 +1,4 @@
-//! One entry point for both direct children. A failed operation must reap its tree too.
+//! One entry point for the capture browser. A failed operation must reap its tree too.
 use anyhow::{Context, Result};
 use process_wrap::std::{ChildWrapper, CommandWrap};
 use std::process::{Command, ExitStatus};
@@ -13,6 +13,8 @@ impl Child {
         let mut wrapped = CommandWrap::from(command);
         #[cfg(unix)]
         wrapped.wrap(process_wrap::std::ProcessGroup::leader());
+        #[cfg(target_os = "linux")]
+        wrapped.wrap(process_wrap::std::PropagateThreadDeath::default());
         #[cfg(windows)]
         wrapped
             .wrap(process_wrap::std::CreationFlags(

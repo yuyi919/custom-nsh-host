@@ -3,6 +3,7 @@ import { Tree } from "nsh/base";
 import { c, row } from "./controls";
 import type { LibraryState } from "./library";
 import type { Search } from "./search";
+import { toolsAvailable } from "./fixture";
 import { buildTree } from "./tree";
 import mark from "./mark.svg";
 import folder from "./folder.svg";
@@ -40,6 +41,7 @@ export function Explorer(p: { state: LibraryState; query: Search; newItem: (path
           <Text style={{ color: "#A3C5BA", fontSize: 12 }}>个人书签库</Text>
         </View>
       </View>
+      <If when={toolsAvailable}>
       <View testID={state.busy() ? "saving" : "new"} accessibilityLabel="新建归档" role="button" focusable={!state.busy()} disabled={state.busy()}
         onPress={() => { if (!state.busy()) p.newItem(path()); }}
         style={{ ...row, cursor: "pointer", marginHorizontal: 18, gap: 9, borderRadius: 9,
@@ -48,6 +50,7 @@ export function Explorer(p: { state: LibraryState; query: Search; newItem: (path
         <Text style={{ color: c.nav, fontSize: 21 }}>+</Text>
         <Text style={{ color: c.nav, fontWeight: 600, fontSize: 14 }}>新建归档</Text>
       </View>
+      </If>
       <View style={{ ...row, paddingHorizontal: 21, marginBottom: 12, marginTop: 29, justifyContent: "space-between" }}>
         <Text style={{ fontSize: 13, color: "#A8C8BD", fontWeight: 600 }}>
           {query.active() ? "搜索结果  " + query.hits().length : recent() ? "全部收藏" : "分类目录"}
