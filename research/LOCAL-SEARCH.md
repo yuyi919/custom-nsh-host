@@ -13,7 +13,17 @@ TASK-14 和 TASK-15 的验证以 NSH 0.11.1 为基线。实际导出始终以目
 | [hannoy](https://github.com/nnethercott/hannoy) | 在专属临时目录中建立余弦 HNSW，按允许的文档 ID 检索 | 0.3.0 接收 `&RoaringBitmap`，候选数低于 1000 时可能线性精排。近似检索的召回率需结合真实样本测量 |
 | [roaring](https://docs.rs/roaring/0.11.5/roaring/) | 同一特征空间内的交并差、重叠及 Jaccard，另用于文档倒排表 | 0.11.5 与 hannoy 类型相容。倒序输入先排序去重，避免反复搬动容器 |
 
-[Meilisearch 的 milli 清单](https://github.com/meilisearch/meilisearch/blob/main/crates/milli/Cargo.toml)用于跟踪版本组合。此次仅接入所需的 crate。`HeedStore` 和 SQLite 独立提交。向量快照由上层按需重建，应用更新原文时应同时更换旧快照。如以后需要持久化索引或增量同步，应先定义修订号、删除及失败重放规则。
+[Meilisearch 的 milli 清单](https://github.com/meilisearch/meilisearch/blob/main/crates/milli/Cargo.toml)用于跟踪版本组合。此次仅接入所需的 crate。`HeedStore` 和 SQLite 独立提交。向量快照由上层按需重建，应用更新原文时应同时更换旧快照。需要共享修订、删除和重放语义时，可使用下述目录。
+
+## 可追溯目录和可重建检索
+
+TASK-22 将 [Folio](../examples/bookmarks/README.md) 的存储迁入 [storage/catalog](../native/src/storage/catalog)。选型与取舍见[决策 18–20](../examples/bookmarks/DECISIONS.md)。已有的四个独立类继续支持简单用途。需要多个投影共用一个真值时选择 `LocalCatalog`。
+
+- 同一个受权名字下，文档库、键值库和目录各有自己的文件。目录用独占锁和一个有界队列串行处理 SQLite、CAS 和索引事务。耗时作业共享存储层的四个并发名额。外部处理器另有两个名额，不在运行浏览器期间占用写事务。
+- SQLite 保存业务属性、BLAKE3 对象引用、标签和有向边、正文、缩略图与特征。每次提交推进 `rev`。同一 ID 多次更新只回放最新状态。删除保留墓碑及对象哈希，最后一个活动引用消失后清理文件。最近 16,384 个事务的随机标记用于辨识同号分叉。
+- 首次检索在固定快照上追平两个独立水位。FTS5 独立内存连接对中日韩连续字符提取双字和单字，查询按双字或独立单字匹配。heed 保存按位的文档 ID 和按 ID 的正向码。每个命名空间独立分配 `(space_id, encoding_version, width)` 槽位，正向和倒排在一个事务更新。一个 Env 最多 16 个命名库，当前只用三张表。既有 `VectorIndex` 仍使用临时快照，尚未在此 Env 建立持久 HNSW。
+- 默认空闲 120 秒后释放全文和映射，状态查询不续期。下次只增量补位表，全文从零开始。初始映射 1 MiB，达到 MapFull 后等事务退出，独占增长，单步最多 8 MiB，总量最多 256 MiB。常规 `HeedStore` 支持多句柄，不在读事务存活时调整映射。两者共用 Windows 规范路径关闭检查。
+- 业务模型可在显式授权后使用一次性工具。临时目录中的 `request.json`、`response.json` 和 `asset-角色.格式` 彼此隔离。NSH 的 `process.execute` 必须精确匹配由启动器设置的 `BALDRON_CATALOG_TOOL` 绝对路径。选择程序即信任它以当前用户身份运行。请勿从归档内容或不可信输入选择可执行文件。
 
 ## 为什么要区分两套编号
 

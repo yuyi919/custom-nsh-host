@@ -27,7 +27,7 @@ node playground --ci=RUN_ID
 用包含对应导出的 Native 构建运行 [Playground](playground/README.md)。能力由所选二进制的 `native-modules.json` 决定。上面的 `0.0.3-dev.50217152568` 尚未包含以下功能。具体接口、授权和资源上限见[原生模块使用说明](playground/NATIVE.md)。
 
 - `baldron-nsh-native` 提供 Ghostty 原生组件、离屏 VT 和显式授权的 `LocalPty`。只显示终端时无需启动 Shell。用户请求本地会话后用 `await LocalPty.open(cols, rows)` 在后台启动。参考 [Terminal.tsx](playground/src/Terminal.tsx)。
-- `SqliteStore` 提供持久文档和 FTS5 BM25 全文搜索，`HeedStore` 保存应用键值。`Sdr` 在 Rust 内持有稀疏特征，`VectorIndex` 用 hannoy 搜索应用提供的向量。见[本地检索与过滤](research/LOCAL-SEARCH.md)。
+- `SqliteStore` 提供持久文档和 FTS5 BM25 全文搜索，`HeedStore` 保存应用键值。`Sdr` 在 Rust 内持有稀疏特征，`VectorIndex` 用 hannoy 搜索应用提供的向量。`LocalCatalog` 为 [Folio 书签示例](examples/bookmarks/README.md) 和其他应用提供可追溯目录、显式关联、内存全文和可重建的位倒排。见[本地检索与过滤](research/LOCAL-SEARCH.md)。
 - `AudioDeck` 按需使用 Symphonia 解码、CPAL 输出，分别用 `await deck.playFileAsync(path)`、`await deck.streamFileAsync(path)`、`await deck.playUrlAsync(url)` 打开完整本地素材、长录音和 HTTP(S) 音频流。本地完整解码后支持整曲与区间循环、预载和等功率交叉渐隐。三种音源均可调声像、声场宽度、低通和延迟。结束时调用 `dispose()`。参考 [Audio.tsx](playground/src/Audio.tsx)。
 - `FileTools` 提供系统位置、目录分页与自然排序、Git 状态、空间分析、多格式预览、摘要和 ZIP 校验。新建、复制和归档只写入应用导出目录，重名会失败。参考 [Workbench.tsx](playground/src/Workbench.tsx)。
 - [上游版本与接入边界](research/NATIVE-MODULES.md)记录了选型依据。构建时通过 Zig 0.17.x 编译 libghostty-vt，使用预构建产物不需要安装 Zig。

@@ -84,7 +84,8 @@ class NativePackageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self.assertEqual(pack_release(root, "v0.0.3"), [])
-            for name in ("bin/nsh-host.mjs", "lib/runtime.mjs", "lib/helper.mjs", "lib/wasm.mjs", "lib/wasm.d.mts", "test/test.mjs"):
+            for name in ("bin/nsh-host.mjs", "lib/runtime.mjs", "lib/helper.mjs", "lib/wasm.mjs", "lib/wasm.d.mts",
+                         "lib/catalog.mjs", "lib/catalog.d.mts", "test/test.mjs"):
                 path = root / name
                 path.parent.mkdir(exist_ok=True)
                 path.write_text("export {}")
@@ -98,9 +99,10 @@ class NativePackageTests(unittest.TestCase):
                 self.assertEqual(manifest["type"], "module")
                 self.assertEqual(manifest["bin"]["nsh-host"].removeprefix("./"), "bin/nsh-host.mjs")
                 self.assertEqual(manifest["exports"]["./runtime"], "./lib/runtime.mjs")
-                wasm = manifest["exports"]["./wasm"]
-                for target in ("types", "default"):
-                    self.assertIn("package/" + wasm[target].removeprefix("./"), archive.getnames())
+                for subpath in ("./wasm", "./catalog"):
+                    entry = manifest["exports"][subpath]
+                    for target in ("types", "default"):
+                        self.assertIn("package/" + entry[target].removeprefix("./"), archive.getnames())
                 self.assertEqual(manifest["nshPlatforms"], platforms)
                 self.assertNotIn("optionalDependencies", manifest)
                 self.assertNotIn("dependencies", manifest)

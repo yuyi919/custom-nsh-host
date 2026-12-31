@@ -25,6 +25,10 @@ impl<T: Send + Sync + 'static> Managed<T> {
         })
     }
 
+    pub fn get(&self) -> &T {
+        self.owned.as_ref().expect("present until Drop").0.as_ref()
+    }
+
     pub fn share(&self) -> Arc<T> {
         self.owned.as_ref().expect("present until Drop").0.clone()
     }

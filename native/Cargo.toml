@@ -7,6 +7,9 @@ publish = false
 [workspace]
 
 [dependencies]
+anyhow = "1"
+blake3 = "1.8"
+serde = { version = "1", features = ["derive"] }
 base64 = "0.23"
 cap-std = "4"
 csv = "1.4"

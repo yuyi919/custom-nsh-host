@@ -1,9 +1,10 @@
 ---
-updated_date: '2026-12-31T09:00:17Z'
+superseded_by: decision-19
+updated_date: '2026-12-31T09:44:43Z'
 id: decision-16
 title: 用 rev 追平 SQLite 真值与可丢弃的 heed 和 Tantivy 索引
 date: '2026-12-31T08:01:52Z'
-status: accepted
+status: superseded
 ---
 ## Context
 

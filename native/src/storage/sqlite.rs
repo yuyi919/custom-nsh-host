@@ -121,14 +121,13 @@ fn sql_error(error: rusqlite::Error) -> String {
     }
 }
 
-fn connect(directory: &Path, create: bool) -> Result<Connection, String> {
-    for file in [
-        "docs.sqlite",
-        "docs.sqlite-journal",
-        "docs.sqlite-wal",
-        "docs.sqlite-shm",
-    ] {
-        check_db_file(&directory.join(file))?;
+pub(super) fn open_local(
+    directory: &Path,
+    filename: &str,
+    create: bool,
+) -> Result<Connection, String> {
+    for suffix in ["", "-journal", "-wal", "-shm"] {
+        check_db_file(&directory.join(format!("{filename}{suffix}")))?;
     }
     let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE
         | OpenFlags::SQLITE_OPEN_NO_MUTEX
@@ -136,26 +135,44 @@ fn connect(directory: &Path, create: bool) -> Result<Connection, String> {
     if create {
         flags |= OpenFlags::SQLITE_OPEN_CREATE;
     }
-    let mut db =
-        Connection::open_with_flags(directory.join("docs.sqlite"), flags).map_err(sql_error)?;
+    let db = Connection::open_with_flags(directory.join(filename), flags).map_err(sql_error)?;
     db.busy_timeout(Duration::from_secs(2)).map_err(sql_error)?;
     db.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)
         .map_err(sql_error)?;
     db.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER, false)
         .map_err(sql_error)?;
-    db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY;")
-        .map_err(sql_error)?;
+    db.execute_batch(
+        "PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY; PRAGMA foreign_keys=ON;",
+    )
+    .map_err(sql_error)?;
+    Ok(db)
+}
+
+// Shared by the persistent phrase store and the on-demand, in-memory catalog.
+// The caller controls token boundaries and ranking, never raw FTS expressions.
+pub(super) fn create_terms(db: &Connection) -> rusqlite::Result<()> {
+    db.execute_batch(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS doc_terms USING fts5(
+        title, body, tokenize='unicode61', content='', contentless_delete=1
+    );",
+    )
+}
+
+pub(super) fn literal(term: &str) -> String {
+    format!("\"{}\"", term.replace('"', "\"\""))
+}
+
+fn connect(directory: &Path, create: bool) -> Result<Connection, String> {
+    let mut db = open_local(directory, "docs.sqlite", create)?;
     if create {
         let tx = db.transaction().map_err(sql_error)?;
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS documents (
                 id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL
-             ) STRICT;
-             CREATE VIRTUAL TABLE IF NOT EXISTS doc_terms USING fts5(
-                title, body, tokenize='unicode61', content='', contentless_delete=1
-             );",
+             ) STRICT;",
         )
         .map_err(sql_error)?;
+        create_terms(&tx).map_err(sql_error)?;
         tx.commit().map_err(sql_error)?;
     }
     Ok(db)
@@ -242,7 +259,7 @@ fn search(db: &Connection, query: &str, limit: u32) -> rusqlite::Result<Vec<Sqli
         return Ok(Vec::new());
     }
     // Parameter binding handles SQL. Quoting separately handles FTS syntax.
-    let phrase = format!("\"{}\"", tokens(query).replace('"', "\"\""));
+    let phrase = literal(&tokens(query));
     let mut statement = db.prepare(
         "SELECT d.id, d.title, bm25(doc_terms, 5.0, 1.0) AS score
          FROM doc_terms JOIN documents d ON d.id=doc_terms.rowid

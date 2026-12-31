@@ -47,7 +47,9 @@ class WindowsLocks(unittest.TestCase):
                 for name in ("lmdb-master-sys", "roaring", "libsqlite3-sys"):
                     self.assertEqual(sum(p["name"] == name for p in packages), 1)
                 native = storage["baldron-nsh-native"]["dependencies"]
-                for package in ("hannoy", "roaring", "rusqlite", "heed"):
+                for forbidden in ("tantivy", "ort", "dom_smoothie", "htmd"):
+                    self.assertNotIn(forbidden, storage)
+                for package in ("hannoy", "roaring", "rusqlite", "heed", "blake3", "anyhow", "serde"):
                     self.assertIn(package, {dep.split()[0] for dep in native})
                 # A candidate bitmap can be passed by reference only if both
                 # crates use the same roaring type and heed transaction type.

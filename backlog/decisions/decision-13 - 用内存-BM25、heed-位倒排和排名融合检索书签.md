@@ -1,9 +1,10 @@
 ---
-updated_date: '2026-12-31T08:01:51Z'
+superseded_by: decision-20
+updated_date: '2026-12-31T09:44:45Z'
 title: 用内存 BM25、heed 位倒排和排名融合检索书签
 id: decision-13
 date: '2026-12-31T07:54:22Z'
-status: accepted
+status: superseded
 ---
 ## Context
 

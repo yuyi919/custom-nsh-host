@@ -41,11 +41,7 @@ impl LiveStore {
         }
         // A last Arc may be dropping on another worker. The Weak is already
         // dead at that point, but heed can still be unmapping the old Env.
-        if let Some(event) = heed::env_closing_event(&dir)
-            && !event.wait_timeout(std::time::Duration::from_secs(1))
-        {
-            return Err("HeedStore: environment is closing".into());
-        }
+        super::environment::check_closed(&dir).map_err(|e| format!("HeedStore: {e}"))?;
         stores.retain(|_, slot| slot.strong_count() != 0);
         for name in ["data.mdb", "lock.mdb"] {
             check_db_file(&dir.join(name))?;

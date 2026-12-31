@@ -111,6 +111,7 @@ def pack_sdk(directory, tag, platforms, source=SDK):
             "type": "module",
             "bin": {"nsh-host": "./bin/nsh-host.mjs"},
             "exports": {"./runtime": "./lib/runtime.mjs", "./package.json": "./package.json",
+                        "./catalog": {"types": "./lib/catalog.d.mts", "default": "./lib/catalog.mjs"},
                         "./wasm": {"types": "./lib/wasm.d.mts", "default": "./lib/wasm.mjs"}},
             "files": ["bin", "lib"],
             "nshPlatforms": platforms,

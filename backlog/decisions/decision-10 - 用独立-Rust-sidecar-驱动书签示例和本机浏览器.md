@@ -1,9 +1,10 @@
 ---
-updated_date: '2026-12-31T08:57:39Z'
+superseded_by: decision-18
+updated_date: '2026-12-31T09:44:38Z'
 id: decision-10
 title: 用独立 Rust sidecar 驱动书签示例和本机浏览器
 date: '2026-12-31T07:54:20Z'
-status: accepted
+status: superseded
 ---
 ## Context
 

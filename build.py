@@ -73,14 +73,16 @@ def main():
             required = {"Fff", "QuickSearch"} if system == "windows" else {"Fff"}
             required.update({"WasmInstance", "Ghostty", "GhosttyTerminal", "GhosttyProvider",
                              "GhosttySession", "LocalPty", "AudioDeck", "FileTools",
-                             "Sdr", "SqliteStore", "HeedStore", "VectorIndex"})
+                             "Sdr", "SqliteStore", "HeedStore", "VectorIndex", "LocalCatalog"})
             if not required <= exports["baldron-nsh-native"] or "Icon" not in exports["nsh-icon"]:
                 raise ValueError("Incomplete Native registry")
             declarations = next(s["declarations"] for s in sets if s["specifier"] == "baldron-nsh-native")
             for method in ("setLoop", "queueFile", "transition", "setMix", "gitStatus", "analyze", "preview",
                            "copyFile", "verifyArchive", "verifySha256", "static instantiate", "static open",
                            "playFileAsync", "streamFileAsync", "playUrlAsync", "jaccard", "overlap",
-                           "intersect", "union", "difference", "searchFiltered"):
+                           "intersect", "union", "difference", "searchFiltered", "importFromTool",
+                           "transformWithTool", "cancelTool", "indexInfo", "resetIndex", "retag",
+                           "links", "link", "unlink", "recommend", "setSdr", "recall"):
                 if f"  {method}(" not in declarations:
                     raise ValueError(f"Missing Native method {method}")
             path = target / "native-modules.json"

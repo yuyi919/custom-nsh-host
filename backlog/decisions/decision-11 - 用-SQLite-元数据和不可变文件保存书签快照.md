@@ -1,9 +1,10 @@
 ---
-updated_date: '2026-12-31T08:01:51Z'
+superseded_by: decision-19
+updated_date: '2026-12-31T09:44:40Z'
 id: decision-11
 title: 用 SQLite 元数据和不可变文件保存书签快照
 date: '2026-12-31T07:54:21Z'
-status: accepted
+status: superseded
 ---
 ## Context
 

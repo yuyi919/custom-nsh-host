@@ -15,14 +15,20 @@ impl Limit {
         }
     }
 
+    // Dedicated owner threads share this same admission budget with the blocking pool.
+    pub(crate) fn try_enter(
+        &'static self,
+    ) -> Result<tokio::sync::SemaphorePermit<'static>, String> {
+        self.slots
+            .try_acquire()
+            .map_err(|_| format!("{}: busy, retry when a task finishes", self.name))
+    }
+
     pub async fn run<T: Send + 'static>(
         &'static self,
         job: impl FnOnce() -> Result<T, String> + Send + 'static,
     ) -> Result<T, String> {
-        let slot = self
-            .slots
-            .try_acquire()
-            .map_err(|_| format!("{}: busy, retry when a task finishes", self.name))?;
+        let slot = self.try_enter()?;
         nsh_core::prelude::blocking(move || {
             // Dropping the awaiting page must not free a slot until the
             // worker actually exits.

@@ -71,6 +71,35 @@ export async function example() {
 - **向量**。`VectorIndex.create(dimensions, width)` 接收稠密维度和 SDR 宽度。逐个等待 `add`，使用不重复的 u32 文档 ID、有限非零向量及相同宽度的特征引用。`build()` 一次封存，换数据时建立新快照。`search(vector, limit)` 搜全库，`searchFiltered` 只搜索清单内且至少命中一个特征的文档。空清单或无激活位返回空数组。结果含 `id` 和 `distance`，距离越低越近。应用提供向量，不自动产生嵌入或扫描目录。
 - **容量与线程**。每个快照最多 16,384 篇文档、每篇 1 至 4,096 维，合计最多 4,194,304 个浮点数和 524,288 个活跃特征。候选清单最多 16,384 项，每次返回 1 至 100 项。每次只允许一次建图，普通后台操作最多并行 4 项。HeedStore 和 VectorIndex 共用 32 个存活及待释放句柄配额。请等待前一个操作结束，处理忙碌或超限错误，在卸载和主动结束时调用 `dispose()`。会话快照释放时会清除其临时目录；异常中止时可能留下临时文件。
 
+## LocalCatalog
+
+需要稳定修订、层级标签、双链和多通道检索时，复用上面的文件授权，另在数据目录中按名字打开目录。详见 [Folio](../examples/bookmarks/README.md) 和[存储设计](../research/LOCAL-SEARCH.md)。先检查当前产物中有 `LocalCatalog` 导出。普通文档与自定义特征无需处理器权限。
+
+```ts
+import { LocalCatalog, Sdr } from "baldron-nsh-native";
+
+export async function addNote() {
+  const db = await LocalCatalog.open("notes", 0);
+  try {
+    const id = await db.insert("索引笔记", "全文检索", JSON.stringify({ source: "local" }), ["dev/search"]);
+    const code = await Sdr.create(1024, [3, 5, 21]);
+    try {
+      await db.setSdr(id, "topic", 1, code);
+      return {
+        exact: await db.search("检索", "text", false, 20),
+        overlap: await db.recall("topic", 1, code, 20),
+      };
+    } finally { code.dispose(); }
+  } finally { db.dispose(); }
+}
+```
+
+- 同一命名空间仅打开一次，界面内共享句柄。第二个参数以秒计，0 选用默认 120 秒。卸载时调用 `dispose()`。任务繁忙时可稍后重试。
+- `list(0, 100)` 按 ID 降序分页，下一页传上页末项 ID。SDK 的 `@yuyi919/nsh-host/catalog` 入口提供 `openCatalog(LocalCatalog, name)` 和自动处理跨页修订变化的 `readCatalog(db)`。正文使用 `get(id, 0)`，每页 12,000 个字符。业务属性为不超过 32 KiB 的 JSON 对象字符串。
+- `retag`、`link` 和 `unlink` 都需要明确来源与操作者。`links(id, 0, 100)` 可按偏移量分页，查看同一条边的 srcId 和 dstId 判断方向。`recommend(id, 10)` 只返回候选 ID。删除文档同时移除活跃关联。
+- `setSdr` 和 `recall` 参数中的空间名、正整数编码版本和 SDR 宽度必须一致。空间名为 1–64 个 ASCII 字母、数字、连字符或下划线。每篇文档最多 32 个应用特征槽，共 65,536 个激活位。同槽写入空 SDR 可移除旧码。
+- `search` 的模式为 `text`、`image` 或 `hybrid`，第三个参数控制语义查询工具。全文和视觉词都在宿主运行。查询、推荐、召回与列表每次最多返回 200 项。`indexInfo()` 只读缓存状态，`resetIndex()` 清理派生索引，保留真值。
+
 ## Ghostty 终端
 
 `GhosttySession` 可以脱离窗口解析 UTF-8 字节和 VT 序列。把分块数据交给 `writeBytes`，避免把跨块字符分别解码。

@@ -1,4 +1,6 @@
 //! Application-owned stores. No ambient file selectors or SQL extensions.
+mod catalog;
+mod environment;
 mod kv;
 mod lifetime;
 mod sdr;
@@ -25,7 +27,8 @@ pub(super) fn register(r: &mut Registry) {
     r.class::<sdr::Sdr>()
         .class::<sqlite::SqliteStore>()
         .class::<kv::HeedStore>()
-        .class::<vectors::VectorIndex>();
+        .class::<vectors::VectorIndex>()
+        .class::<catalog::LocalCatalog>();
 }
 
 #[derive(Clone)]
@@ -212,6 +215,13 @@ fn refuse_linked_storage_before_writing() {
 fn registry_declarations_keep_typed_results_and_native_references() {
     let registry = crate::describe_host(&[crate::registry()]);
     for signature in [
+        "static open(namespace: string, idleSeconds: number): Promise<LocalCatalog>",
+        "setSdr(id: number, spaceId: string, version: number, code: Sdr): Promise<void>",
+        "recall(spaceId: string, version: number, code: Sdr, limit: number): Promise<(number)[]>",
+        "importFromTool(parameters: string): Promise<number>",
+        "transformWithTool(id: number, semantic: boolean): Promise<string | null>",
+        "links(id: number, offset: number, limit: number): Promise<(CatalogEdge)[]>",
+        "list(before: number, limit: number): Promise<CatalogList>",
         "static open(name: string): Promise<HeedStore>",
         "get(key: string): Promise<string | null>",
         "static open(name: string): Promise<SqliteStore>",
