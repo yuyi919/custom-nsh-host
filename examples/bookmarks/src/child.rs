@@ -3,6 +3,9 @@ use anyhow::{Context, Result};
 use process_wrap::std::{ChildWrapper, CommandWrap};
 use std::process::{Command, ExitStatus};
 
+#[cfg(all(target_os = "linux", not(target_env = "uclibc")))]
+mod linux;
+
 pub(crate) struct Child(Box<dyn ChildWrapper>);
 
 impl Child {
@@ -17,10 +20,19 @@ impl Child {
             ))
             .wrap(process_wrap::std::JobObject)
             .wrap(process_wrap::std::KillOnDrop);
-        Ok(Self(wrapped.spawn().context("启动子进程失败")?))
+        #[cfg(all(target_os = "linux", not(target_env = "uclibc")))]
+        let registration = linux::direct_children();
+        let child = wrapped.spawn().context("启动子进程失败")?;
+        #[cfg(all(target_os = "linux", not(target_env = "uclibc")))]
+        if let Some(mut direct) = registration {
+            direct.insert(child.id());
+        }
+        Ok(Self(child))
     }
 
     pub(crate) fn status(&mut self) -> Result<Option<ExitStatus>> {
+        #[cfg(all(target_os = "linux", not(target_env = "uclibc")))]
+        linux::collect(None);
         Ok(self.0.try_wait()?)
     }
 }
@@ -31,5 +43,7 @@ impl Drop for Child {
             let _ = self.0.kill();
         }
         let _ = self.0.wait();
+        #[cfg(all(target_os = "linux", not(target_env = "uclibc")))]
+        linux::collect(Some(self.0.id()));
     }
 }

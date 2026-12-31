@@ -1411,6 +1411,7 @@ dependencies = [
  "heed",
  "htmd",
  "image",
+ "nix",
  "ort",
  "process-wrap",
  "roaring",

@@ -1,5 +1,5 @@
 ---
-updated_date: '2026-12-31T08:43:27Z'
+updated_date: '2026-12-31T09:00:17Z'
 id: decision-16
 title: 用 rev 追平 SQLite 真值与可丢弃的 heed 和 Tantivy 索引
 date: '2026-12-31T08:01:52Z'
@@ -19,6 +19,8 @@ CatalogStore 提供列表、详情和固定水位的 CatalogSnapshot，CatalogWr
 SearchIndex 由检索线程首次按需打开。Tantivy 从零建内存全文，heed 只补自己的水位差。SQLite 的 WAL 读快照保证跨批一致。每批最多 64 项，正文合计以 2 MiB 为软上限，单个大文档独占一批。每批写入共用一个互斥锁，归档可在批次之间提交。一个 heed 写事务同步提交正向位表、Roaring 倒排、rev 与对应标记。同一 Env 设置 16 个命名库名额，预留给后续 hannoy。
 
 无查询时默认 120 秒由检索线程主动释放 Tantivy、查询模型和 Env。用 prepare_for_closing 等待映射释放，在重开和重建前检查 env_closing_event。初始映射 1 MiB，遇到 MapFull 终止事务并在没有活跃事务时按需扩容。每次最多增加 8 MiB，总上限 256 MiB。
+
+heed 0.23 打开环境时登记规范路径，查询关闭事件时直接按键查找。两侧统一规范化目录，Windows 另按 heed 的规则转换文件 URL，避免临时目录的长短路径写法导致漏查。
 <!-- SECTION:DECISION:END -->
 
 ## Consequences

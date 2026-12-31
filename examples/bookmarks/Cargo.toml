@@ -36,6 +36,9 @@ tokio = { version = "1", features = ["macros","rt-multi-thread","net","sync","si
 tungstenite = "0.29"
 url = "2.5"
 
+[target.'cfg(all(target_os = "linux", not(target_env = "uclibc")))'.dependencies]
+nix = { version = "0.32", features = ["process"] }
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.101", features = ["Win32_System_Threading"] }
 
