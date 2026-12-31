@@ -36,8 +36,20 @@ pub(super) struct Postings {
     pub rev: Revision,
 }
 
+// heed 0.23 registers Env::path() as a canonical path but looks up close
+// events by literal key. On Windows an 8.3 temp dir and its long spelling
+// must resolve to the same key, including heed's normalization of UNC paths.
+pub(super) fn env_key(path: &Path) -> Result<PathBuf> {
+    let path = path.canonicalize()?;
+    #[cfg(windows)]
+    let path = url::Url::from_file_path(&path)
+        .and_then(|url| url.to_file_path())
+        .map_err(|_| anyhow::anyhow!("无法规范化检索目录路径"))?;
+    Ok(path)
+}
+
 fn check_closed(path: &Path) -> Result<()> {
-    if let Some(event) = heed::env_closing_event(path) {
+    if let Some(event) = heed::env_closing_event(env_key(path)?) {
         ensure!(
             event.wait_timeout(CLOSE_LIMIT),
             "检索映射正在关闭，请稍后重试"
@@ -493,7 +505,7 @@ mod tests {
         let needle = RoaringBitmap::from([605, 620]);
         assert_eq!(map.matches_all(&needle)?, RoaringBitmap::from([1]));
         drop(map);
-        assert!(heed::env_closing_event(&dir).is_none());
+        assert!(heed::env_closing_event(env_key(&dir)?).is_none());
         let mut map = Postings::open(root.path(), &point)?;
         assert_eq!(map.rev, 96);
         assert_eq!(map.apply(&rows)?, 0);
@@ -518,6 +530,25 @@ mod tests {
             },
         )?;
         assert_eq!(rolled_back.rev, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn closing_event_matches_the_env_even_through_a_path_alias() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let alias = root.path().join("other").join("..");
+        fs::create_dir(root.path().join("other"))?;
+        let point = Watermark {
+            library: "one".into(),
+            rev: 0,
+        };
+        let map = Postings::open(&alias, &point)?;
+        let key = env_key(&alias.join("derived-postings"))?;
+        assert_eq!(map.env().path(), key);
+        let event = heed::env_closing_event(&key).context("找不到活动映射的关闭事件")?;
+        drop(map);
+        assert!(event.wait_timeout(CLOSE_LIMIT));
+        assert!(heed::env_closing_event(&key).is_none());
         Ok(())
     }
 

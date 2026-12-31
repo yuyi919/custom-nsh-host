@@ -168,7 +168,8 @@ mod tests {
         assert!(!mdb.exists());
         let first = service.search(query("检索")).await?;
         assert_eq!(first["update"]["postingChanges"], 1);
-        assert!(heed::env_closing_event(&mdb).is_some());
+        let mdb = crate::index::postings::env_key(&mdb)?;
+        let closed = heed::env_closing_event(&mdb).context("活动环境缺少关闭事件")?;
         assert_eq!(first["ids"], json!([id]));
         assert_eq!(first["update"]["fullTextChanges"], 1);
         assert_eq!(service.info()["warm"], true);
@@ -193,6 +194,7 @@ mod tests {
             }
         })
         .await?;
+        assert!(closed.wait_timeout(Duration::from_secs(1)));
         assert!(heed::env_closing_event(&mdb).is_none());
         let reopened = service.search(query("queue")).await?;
         assert_eq!(reopened["update"]["fullTextChanges"], 1);
