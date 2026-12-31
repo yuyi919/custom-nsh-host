@@ -10,6 +10,7 @@ use std::{
 };
 
 /// Everything in this page, including the image and late DOM change, works offline.
+#[cfg(test)]
 pub(crate) const PAGE: &str = r#"<!doctype html><html><head><meta charset="utf-8"><title>Local archive</title></head>
 <body style="margin:0;background:white">
 <nav>Ignore navigation</nav><article><h1>离线检索</h1><p>Rust and LMDB</p>

@@ -1,4 +1,5 @@
 ---
+updated_date: '2026-12-31T08:43:27Z'
 id: decision-16
 title: 用 rev 追平 SQLite 真值与可丢弃的 heed 和 Tantivy 索引
 date: '2026-12-31T08:01:52Z'
@@ -13,13 +14,17 @@ TASK-21。用户指定 SQLite 作为唯一控制面，heed 承载可重建的 Ro
 ## Decision
 
 <!-- SECTION:DECISION:BEGIN -->
-CatalogStore 负责真值和按 rev 获取最新变更。SearchIndex 按首次查询懒建，独立维护内存全文水位和持久稀疏水位。每批按序删除旧位和旧文档、插入现状。heed 在一个写事务中提交正向位表、倒排表及已处理 rev。冷启动从零重建 Tantivy，只给 heed 应用落后部分。索引 Env 采用命名库并保留 hannoy 所需空间。到期由检索线程主动丢弃查询、模型和索引，等待 Env 关闭事件再重开。只在无活动事务时从小映射按需增长，失败回滚并限量重试。
+CatalogStore 提供列表、详情和固定水位的 CatalogSnapshot，CatalogWriter 仅由写线程持有。SQLite 在同一事务内为保存、清洗、编码、改分类与删除分配自增 rev，每个书签只留最新状态或删除标记。最近 16384 次变更各有一个 16 字节随机标记，用来区分从同一份备份产生的不同历史。
+
+SearchIndex 由检索线程首次按需打开。Tantivy 从零建内存全文，heed 只补自己的水位差。SQLite 的 WAL 读快照保证跨批一致。每批最多 64 项，正文合计以 2 MiB 为软上限，单个大文档独占一批。每批写入共用一个互斥锁，归档可在批次之间提交。一个 heed 写事务同步提交正向位表、Roaring 倒排、rev 与对应标记。同一 Env 设置 16 个命名库名额，预留给后续 hannoy。
+
+无查询时默认 120 秒由检索线程主动释放 Tantivy、查询模型和 Env。用 prepare_for_closing 等待映射释放，在重开和重建前检查 env_closing_event。初始映射 1 MiB，遇到 MapFull 终止事务并在没有活跃事务时按需扩容。每次最多增加 8 MiB，总上限 256 MiB。
 <!-- SECTION:DECISION:END -->
 
 ## Consequences
 
 <!-- SECTION:CONSEQUENCES:BEGIN -->
-磁盘上允许保留小型派生 LMDB，不能依赖它恢复正文。配置版本或数据库身份不同、派生水位超前、损坏或文件膨胀时先关闭再仅重建专属索引目录。查询与归档均在后台，落盘串行。拒绝在仍有映射时删除文件。达到上限时明确报告并允许重试。
+只有派生位表落盘。身份、格式、历史标记或水位不匹配、标记过期、命名库不齐、检测到截断或文件超限时，先关闭再仅清理 derived-postings 内受管的文件。LMDB 末端空闲页有时不会实际写入。遇到这种短文件，用提交时记录的 free-tail 小标记核对事务和长度，避免误判。缺失标记时保守重建。达到上限时提示清理缓存，拒绝删除仍有映射的文件。目录、原件、缩略图和 SDR 不依赖索引存活。
 <!-- SECTION:CONSEQUENCES:END -->
 
 ## Alternatives

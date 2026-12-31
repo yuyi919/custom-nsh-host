@@ -40,6 +40,7 @@ pub(crate) enum Request {
         query: index::Query,
     },
     IndexInfo,
+    ResetIndex,
     Cancel,
     Status,
     List,
@@ -56,6 +57,7 @@ struct Job {
     phase: &'static str,
     id: Option<Id>,
     error: Option<String>,
+    warning: Option<String>,
     seq: u64,
 }
 
@@ -111,6 +113,7 @@ impl Queue {
         match request {
             Request::Search { query } => self.search.search(query).await,
             Request::IndexInfo => Ok(self.search.info()),
+            Request::ResetIndex => self.search.reset().await,
             Request::Cancel => {
                 if self.state.job.lock().unwrap().phase == "capturing" {
                     self.state.cancel.store(true, Ordering::Relaxed);
@@ -256,8 +259,19 @@ fn mutate(
     };
     // The commit before this point is sufficient to retry everything below offline.
     progress.phase("cleaning", Some(id));
-    let _guard = lock()?;
-    store.clean(id)
+    let cleaned = {
+        let _guard = lock()?;
+        store.clean(id)
+    };
+    // A canvas-only page may have no readable text. Its image is still useful.
+    if let Some(bytes) = store.picture(id)? {
+        progress.phase("encoding", Some(id));
+        let visual = index::features::derive(&bytes)?;
+        let _guard = lock()?;
+        store.save_visual(id, &visual)?;
+        progress.job.lock().unwrap().warning = visual.warning;
+    }
+    cleaned
 }
 
 #[cfg(test)]

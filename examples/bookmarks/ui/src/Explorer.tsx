@@ -40,7 +40,7 @@ export function Explorer(p: { state: LibraryState; query: Search; newItem: (path
           <Text style={{ color: "#A3C5BA", fontSize: 12 }}>个人书签库</Text>
         </View>
       </View>
-      <View testID="new" accessibilityLabel="新建归档" role="button" focusable
+      <View testID={state.busy() ? "saving" : "new"} accessibilityLabel="新建归档" role="button" focusable={!state.busy()} disabled={state.busy()}
         onPress={() => { if (!state.busy()) p.newItem(path()); }}
         style={{ ...row, cursor: "pointer", marginHorizontal: 18, gap: 9, borderRadius: 9,
           justifyContent: "center", height: 42, backgroundColor: "#C8F1DB", opacity: state.busy() ? 0.55 : 1 }}
@@ -82,7 +82,7 @@ export function Explorer(p: { state: LibraryState; query: Search; newItem: (path
           </If>
           <Each of={query.active() ? query.hits() : state.items()}>
             {(item, i) => (
-              <View testID={"result-" + i()} role="button" focusable onPress={() => void state.select(item().id)}
+              <View testID={"result-" + i()} role="button" focusable onPress={() => void state.select(item().id, 0, !!query.active() && query.mode() === "image")}
                 style={{ padding: 12, gap: 6, borderRadius: 8, backgroundColor: item().id === state.current()?.id ? "#2C5550" : c.nav, cursor: "pointer" }}
                 hoverStyle={{ backgroundColor: "#355C54" }}>
                 <Text style={{ fontSize: 14, color: "#FFFFFF", fontWeight: 500, numberOfLines: 2 }}>{item().title}</Text>
@@ -92,9 +92,28 @@ export function Explorer(p: { state: LibraryState; query: Search; newItem: (path
           </Each>
         </Scroll>
       </If>
+      <If when={query.inspect()}>
+        <View style={{ margin: 12, padding: 13, gap: 9, borderRadius: 10, backgroundColor: "#244D49" }}>
+          <Text style={{ color: "#FFFFFF", fontSize: 13, fontWeight: 600 }}>
+            {query.info() ? (query.info()?.warm ? "检索引擎已加载" : "检索引擎已释放") : "正在读取状态…"}
+          </Text>
+          <Text style={{ fontSize: 12, lineHeight: 19, color: "#B1D3C8" }}>
+            {query.resetDone() ? "已清理，下次搜索将自动重建。" :
+              "空闲 " + (query.info()?.ttlSeconds ?? "…") + " 秒自动释放。清理缓存会重建索引，保留所有归档。"}
+          </Text>
+          <View testID="reset-index" role="button" focusable disabled={query.resetting()}
+            onPress={() => void query.reset()} style={{ paddingVertical: 4, cursor: "pointer" }}>
+            <Text style={{ fontSize: 13, color: "#FFE2A5" }}>{query.resetting() ? "正在清理…" : "清理索引缓存"}</Text>
+          </View>
+        </View>
+      </If>
       <View style={{ ...row, gap: 8, paddingTop: 16, marginHorizontal: 21, borderTopWidth: 1, borderColor: "#365B55" }}>
         <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: "#8EE4B3" }}/>
-        <Text style={{ fontSize: 12, color: "#B1D3C8" }}>{"本机存储   ·   " + state.items().length + " 条收藏"}</Text>
+        <Text style={{ flex: 1, fontSize: 12, color: "#B1D3C8" }}>{"本机存储   ·   " + state.items().length + " 条收藏"}</Text>
+        <View testID="index-info" role="button" focusable style={{ cursor: "pointer" }}
+          onPress={() => query.inspect.set(!query.inspect())}>
+          <Text style={{ fontSize: 12, color: "#D9EEE4" }}>{query.inspect() ? "收起" : "索引"}</Text>
+        </View>
       </View>
     </View>
   );

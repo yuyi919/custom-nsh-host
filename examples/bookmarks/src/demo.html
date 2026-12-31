@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>Rust 与 LMDB · 本地检索笔记</title>
+<style>
+  * {box-sizing:border-box}
+  body {margin:0;background:#f6f3e8;color:#153d35;font:26px/1.9 sans-serif}
+  nav {margin:0 6%;height:108px;display:flex;align-items:center;justify-content:space-between;
+       font:bold 18px monospace;letter-spacing:3px;border-bottom:2px solid}
+  article {max-width:1040px;margin:50px auto 120px}
+  header {background:#c93531;color:#fff8e5;position:relative;height:430px;overflow:hidden;padding:50px}
+  header svg {position:absolute;right:0;bottom:0}
+  header strong {font:22px monospace;letter-spacing:3px}
+  h1 {position:relative;margin:30px 0;line-height:1.28;font-size:76px;letter-spacing:-3px}
+  h2 {font-size:40px;margin-top:60px}
+  pre {font:24px/1.7 monospace;padding:45px;background:#163831;color:#fff8e5}
+  footer {padding:32px 0;margin-top:50px;border-top:1px solid;font:20px monospace}
+</style>
+<nav><span>FIELD NOTES</span><span>DATA / 04</span></nav>
+<article>
+  <header>
+    <strong>RUST × LMDB</strong>
+    <svg width="420" height="430" viewBox="0 0 420 430" xmlns="http://www.w3.org/2000/svg">
+      <g fill="#153d35" stroke="#fff7df" stroke-width="4">
+        <ellipse cx="210" cy="318" rx="175" ry="72"/><ellipse cx="210" cy="281" rx="175" ry="72"/>
+        <ellipse cx="210" cy="244" rx="175" ry="72"/><ellipse cx="210" cy="207" rx="175" ry="72"/>
+        <ellipse cx="210" cy="170" rx="175" ry="72"/><ellipse cx="210" cy="133" rx="175" ry="72" fill="#f9c14b"/>
+        <ellipse cx="210" cy="133" rx="105" ry="43" fill="none"/><ellipse cx="210" cy="133" rx="50" ry="20"/>
+      </g>
+    </svg>
+    <h1>给本地检索<br>留一份底稿</h1>
+  </header>
+  <p>只要原件还在，就能重新组织书签。试着把同一篇文章放进两个文件夹，看看磁盘上多了几份快照。</p>
+  <h2>01　从原件到索引</h2>
+  <p>把网页正文、分类和文件位置记在 <strong>SQLite</strong> 里。查找画面时，先把颜色或布局对应的位翻译成书签编号，再回到目录取标题。</p>
+  <ul><li>原件按内容去重，移动分类不需要复制图片。</li><li>索引只记检索需要的信息，清空后可以重建。</li></ul>
+  <h2>02　短暂的读事务</h2>
+  <p>用 Rust 读取 LMDB 的位图时，在事务边界内完成反序列化。这样，关闭库之前无需等待界面结束阅读。</p>
+  <pre><code>let txn = env.read_txn()?;
+let found = index.get(&amp;txn, key)?;
+let ids = decode(found)?;
+drop(txn);</code></pre>
+  <p>下次查找前，对照上次保存的变更编号。只更新新增、改名和移除的记录，就可以继续使用旧的倒排表。</p>
+  <footer>END OF NOTE　 /　04</footer>
+</article>
+</html>

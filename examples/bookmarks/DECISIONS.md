@@ -9,6 +9,7 @@
 - [ADR 14 · 用 NSH 原生文件树和双视图阅读个人归档](../../backlog/decisions/decision-14%20-%20用-NSH-原生文件树和双视图阅读个人归档.md)
 - [ADR 15 · 书签示例按归档、阅读、图文检索分阶段验收](../../backlog/decisions/decision-15%20-%20书签示例按归档、阅读、图文检索分阶段验收.md)
 - [ADR 16 · 用 rev 追平 SQLite 真值与可丢弃的 heed 和 Tantivy 索引](../../backlog/decisions/decision-16%20-%20用-rev-追平-SQLite-真值与可丢弃的-heed-和-Tantivy-索引.md)
+- [ADR 17 · 用画面属性和可选的本机 CLIP 处理文本搜图](../../backlog/decisions/decision-17%20-%20用画面属性和可选的本机-CLIP-处理文本搜图.md)
 
 ## 分阶段验收
 

@@ -1,15 +1,20 @@
-use crate::catalog::{CatalogStore, CatalogWriter, Change, Document, Revision, Watermark};
+use crate::catalog::{
+    CatalogSnapshot, CatalogStore, CatalogWriter, Change, Document, Revision, Stamp, Visual,
+    Watermark,
+};
+use crate::index::features;
 use crate::{
     clean,
     model::{Bookmark, Capture, Detail, Id, ImageRef, Snapshot, normalize_slugs},
     objects::Objects,
 };
 use anyhow::{Context, Result, ensure};
-use rusqlite::{Connection, OpenFlags, Row, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
 use std::{
     collections::HashSet,
     fs::{self, File},
     path::Path,
+    sync::Arc,
     time::Duration,
 };
 
@@ -18,16 +23,20 @@ const COLUMNS: &str =
 const PAGE_CHARS: u32 = 12_000;
 
 pub(crate) struct Writer {
-    pub db: Connection,
-    pub objects: Objects,
+    db: Connection,
+    objects: Objects,
     // Dropped last. No second application may sweep files while this writer is staging them.
-    _lock: File,
+    _lock: Arc<File>,
 }
 
 pub(crate) struct Reader {
-    pub db: Connection,
+    db: Connection,
     objects: Objects,
+    // Other threads keep the lock through shutdown, including if the writer exits early.
+    _lock: Arc<File>,
 }
+
+struct ReadView<'a>(rusqlite::Transaction<'a>);
 
 impl Writer {
     pub fn open(root: &Path) -> Result<Self> {
@@ -47,7 +56,7 @@ impl Writer {
         let db = Connection::open(path)?;
         db.busy_timeout(Duration::from_secs(3))?;
         let version: i32 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        ensure!(matches!(version, 0 | 1), "书签库需要更新版本的应用");
+        ensure!(matches!(version, 0..=2), "书签库需要更新版本的应用");
         ensure!(version != 0 || !has_files, restore);
         db.execute_batch(
             "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA temp_store=MEMORY;",
@@ -68,10 +77,15 @@ impl Writer {
             marker.as_file().sync_all()?;
             marker.persist_noclobber(&identity)?;
         }
+        if version < 2 {
+            let tx = db.unchecked_transaction()?;
+            tx.execute_batch(include_str!("stamps.sql"))?;
+            tx.commit()?;
+        }
         let writer = Self {
             db,
             objects,
-            _lock: lock,
+            _lock: Arc::new(lock),
         };
         writer.try_sweep();
         Ok(writer)
@@ -87,6 +101,7 @@ impl Writer {
         Ok(Reader {
             db,
             objects: self.objects.clone(),
+            _lock: self._lock.clone(),
         })
     }
 }
@@ -129,9 +144,10 @@ impl CatalogWriter for Writer {
             .and_then(|bytes| clean::markdown(std::str::from_utf8(&bytes)?));
         match outcome {
             Ok(markdown) => {
+                let sketch = features::encode(&features::lexical(&markdown, false))?;
                 self.db.execute(
-                    "UPDATE bookmarks SET markdown=?,issue=NULL WHERE id=?",
-                    params![markdown, id],
+                    "UPDATE bookmarks SET markdown=?,text_sdr=?,issue=NULL WHERE id=?",
+                    params![markdown, sketch, id],
                 )?;
                 Ok(())
             }
@@ -144,6 +160,25 @@ impl CatalogWriter for Writer {
                 Err(e)
             }
         }
+    }
+
+    fn picture(&self, id: Id) -> Result<Option<Vec<u8>>> {
+        let photo: Option<String> =
+            self.db
+                .query_row("SELECT photo FROM bookmarks WHERE id=?", [id], |r| r.get(0))?;
+        photo.map(|p| self.objects.read(&p)).transpose()
+    }
+
+    fn save_visual(&self, id: Id, visual: &Visual) -> Result<()> {
+        // Source objects are immutable. Missing optional weights must not discard
+        // an existing semantic code for the exact same image.
+        let count = self.db.execute(
+            "UPDATE bookmarks SET thumbnail=?,image_sdr=?,clip_sdr=coalesce(?,clip_sdr)
+             WHERE id=? AND photo IS NOT NULL",
+            params![visual.thumbnail, visual.image, visual.semantic, id],
+        )?;
+        ensure!(count == 1, "找不到对应的截图");
+        Ok(())
     }
 
     fn retag(&self, id: Id, paths: Vec<String>) -> Result<()> {
@@ -215,7 +250,7 @@ impl Reader {
 
 impl CatalogStore for Reader {
     fn list(&self) -> Result<(Vec<Bookmark>, Watermark)> {
-        let _snapshot = self.db.unchecked_transaction()?;
+        let snapshot = self.snapshot()?;
         let mut stmt = self
             .db
             .prepare(&format!("SELECT {COLUMNS} FROM bookmarks ORDER BY id DESC"))?;
@@ -224,7 +259,7 @@ impl CatalogStore for Reader {
         while let Some(row) = rows.next()? {
             items.push(self.item(row)?);
         }
-        Ok((items, self.watermark()?))
+        Ok((items, snapshot.watermark()?))
     }
 
     fn detail(&self, id: Id, page: u32) -> Result<Detail> {
@@ -253,8 +288,25 @@ impl CatalogStore for Reader {
         })
     }
 
+    fn snapshot(&self) -> Result<Box<dyn CatalogSnapshot + '_>> {
+        Ok(Box::new(ReadView(self.db.unchecked_transaction()?)))
+    }
+}
+
+impl CatalogSnapshot for ReadView<'_> {
+    fn stamp(&self, rev: Revision) -> Result<Option<Stamp>> {
+        Ok(self
+            .0
+            .query_row(
+                "SELECT stamp FROM revision_stamps WHERE rev=?",
+                [rev],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
     fn watermark(&self) -> Result<Watermark> {
-        Ok(self.db.query_row(
+        Ok(self.0.query_row(
             "SELECT library,coalesce((SELECT max(rev) FROM revisions),0) FROM identity",
             [],
             |r| {
@@ -266,13 +318,17 @@ impl CatalogStore for Reader {
         )?)
     }
     fn changes(&self, after: Revision, through: Revision, limit: u32) -> Result<Vec<Change>> {
-        let mut stmt = self.db.prepare(
+        let mut stmt = self.0.prepare(
             "SELECT r.rev,r.bookmark,b.title,b.markdown,b.slugs,b.text_sdr,b.image_sdr,b.clip_sdr
              FROM revisions r LEFT JOIN bookmarks b ON r.bookmark=b.id
              WHERE r.rev>?1 AND r.rev<=?2 ORDER BY r.rev LIMIT ?3",
         )?;
         let mut rows = stmt.query(params![after, through, limit])?;
         let mut result = Vec::new();
+        // Bound expansion of CJK n-grams and writer-queue copies for large pages.
+        // One maximum-size page may exceed this soft budget on its own.
+        let mut bytes = 0;
+        const BATCH_BYTES: usize = 2 << 20;
         while let Some(r) = rows.next()? {
             let document = match r.get::<_, Option<String>>(2)? {
                 None => None,
@@ -285,6 +341,12 @@ impl CatalogStore for Reader {
                     clip_sdr: r.get::<_, Option<Vec<u8>>>(7)?.unwrap_or_default(),
                 }),
             };
+            if let Some(doc) = &document {
+                bytes += doc.body.len();
+                if bytes > BATCH_BYTES && !result.is_empty() {
+                    break;
+                }
+            }
             result.push(Change {
                 rev: r.get(0)?,
                 id: r.get(1)?,
@@ -357,10 +419,41 @@ pub(crate) mod tests {
         }
         let w = Writer::open(root.path())?;
         let rd = w.reader()?;
-        assert_eq!(rd.watermark()?.rev, 2);
-        let changes = rd.changes(0, 2, 10)?;
+        assert_eq!(rd.snapshot()?.watermark()?.rev, 2);
+        let changes = rd.snapshot()?.changes(0, 2, 10)?;
         assert_eq!(changes.len(), 1);
         assert!(changes[0].document.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn stable_snapshot_across_concurrent_writes_and_bounded_batches() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let mut w = Writer::open(root.path())?;
+        let rd = w.reader()?;
+        let (r, d) = sample("<p>old</p>");
+        let id = w.save(&r, d)?;
+        let (r, d) = sample("<p>new</p>");
+        w.save(&r, d)?;
+        w.db.execute("UPDATE bookmarks SET markdown=?", ["a".repeat(1_100_000)])?;
+        let frozen = rd.snapshot()?;
+        let end = frozen.watermark()?.rev;
+        let token = frozen.stamp(end)?.unwrap();
+        let first = frozen.changes(0, end, 64)?;
+        assert_eq!(first.len(), 1);
+        w.retag(id, vec!["changed".into()])?;
+        w.remove(2)?;
+        assert_eq!(frozen.watermark()?.rev, end);
+        assert_eq!(frozen.changes(first[0].rev, end, 64)?[0].id, 2);
+        drop(frozen);
+        let latest = rd.snapshot()?;
+        assert!(latest.watermark()?.rev > end);
+        assert_eq!(latest.stamp(end)?, Some(token));
+        drop(latest);
+        drop(w);
+        assert!(Writer::open(root.path()).is_err());
+        drop(rd);
+        drop(Writer::open(root.path())?);
         Ok(())
     }
 
@@ -369,31 +462,31 @@ pub(crate) mod tests {
         let root = tempfile::tempdir()?;
         let mut w = Writer::open(root.path())?;
         let rd = w.reader()?;
-        let base = rd.watermark()?;
+        let base = rd.snapshot()?.watermark()?;
         assert_eq!(base.rev, 0);
         let (r, d) = sample("<article>rev</article>");
         let id = w.save(&r, d)?;
-        let first = rd.watermark()?.rev;
+        let first = rd.snapshot()?.watermark()?.rev;
         w.clean(id)?;
-        let second = rd.watermark()?.rev;
+        let second = rd.snapshot()?.watermark()?.rev;
         w.retag(id, vec!["one/two".into()])?;
-        let latest = rd.watermark()?.rev;
+        let latest = rd.snapshot()?.watermark()?.rev;
         assert!(first > 0 && second > first && latest > second);
-        let changes = rd.changes(first, latest, 100)?;
+        let changes = rd.snapshot()?.changes(first, latest, 100)?;
         assert_eq!(changes.len(), 1);
         assert_eq!(changes[0].rev, latest);
         assert_eq!(changes[0].document.as_ref().unwrap().slugs, ["one/two"]);
         w.db.execute_batch("BEGIN; DELETE FROM bookmarks; ROLLBACK;")?;
-        assert_eq!(rd.watermark()?.rev, latest);
+        assert_eq!(rd.snapshot()?.watermark()?.rev, latest);
         drop(rd);
         w.remove(id)?;
         drop(w);
         let mut w = Writer::open(root.path())?;
         let rd = w.reader()?;
-        let now = rd.watermark()?;
+        let now = rd.snapshot()?.watermark()?;
         assert_eq!(base.library, now.library);
         assert!(now.rev > latest);
-        let tombstones = rd.changes(latest, now.rev, 1)?;
+        let tombstones = rd.snapshot()?.changes(latest, now.rev, 1)?;
         assert_eq!(tombstones[0].id, id);
         assert!(tombstones[0].document.is_none());
         let (r, d) = sample("again");

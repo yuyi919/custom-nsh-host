@@ -22,11 +22,12 @@ export function Reader(p: { state: LibraryState }) {
   const loaded = signal(false);
   let scroll: ScrollRef | null = null;
   let previous = 0;
+  let previousPath: string | undefined;
   effect(() => {
     const current = state.current();
     if (!current) return;
-    if (previous !== current.id) {
-      view.set(!current.markdown && current.photo ? "picture" : "text");
+    if (previous !== current.id || current.preferPhoto !== undefined) {
+      view.set((current.preferPhoto || !current.markdown) && current.photo ? "picture" : "text");
       previous = current.id;
     }
     details.set(false);
@@ -35,10 +36,12 @@ export function Reader(p: { state: LibraryState }) {
     scroll?.scrollTo({ y: 0, animated: false });
   });
   effect(() => {
-    view();
-    state.current();
-    failed.set("");
-    loaded.set(false);
+    const path = view() === "picture" ? state.current()?.photo?.path : undefined;
+    if (previousPath !== path) {
+      previousPath = path;
+      failed.set("");
+      loaded.set(false);
+    }
     scroll?.scrollTo({ y: 0, animated: false });
   });
 

@@ -15,7 +15,11 @@ use std::{
 use tokio::sync::oneshot;
 
 type Reply = oneshot::Sender<Result<Value>>;
-type Work = Option<(Query, Reply)>;
+enum Work {
+    Search(Query, Reply),
+    Reset(Reply),
+    Stop,
+}
 
 #[derive(Clone)]
 pub(crate) struct Service {
@@ -32,15 +36,22 @@ impl Service {
         );
         let (tx, rx) = oneshot::channel();
         self.tx
-            .try_send(Some((q, tx)))
+            .try_send(Work::Search(q, tx))
             .map_err(|_| anyhow::anyhow!("检索队列繁忙，请稍后重试"))?;
+        rx.await.context("检索线程已退出")?
+    }
+    pub async fn reset(&self) -> Result<Value> {
+        let (tx, rx) = oneshot::channel();
+        self.tx
+            .try_send(Work::Reset(tx))
+            .map_err(|_| anyhow::anyhow!("检索队列繁忙"))?;
         rx.await.context("检索线程已退出")?
     }
     pub fn info(&self) -> Value {
         json!({"warm":self.warm.load(Ordering::Acquire),"ttlSeconds":self.ttl.as_secs()})
     }
     pub fn stop(&self) {
-        let _ = self.tx.send(None);
+        let _ = self.tx.send(Work::Stop);
     }
 }
 
@@ -70,7 +81,19 @@ pub(crate) fn spawn(
                     rx.recv_timeout(ttl.saturating_sub(idle.elapsed()))
                 };
                 match work {
-                    Ok(Some((q, reply))) => {
+                    Ok(Work::Reset(reply)) => {
+                        index = None;
+                        warm.store(false, Ordering::Release);
+                        let outcome = gate
+                            .lock()
+                            .map_err(|_| anyhow::anyhow!("写入线程异常"))
+                            .and_then(|_hold| {
+                                super::postings::Postings::clear(&root)?;
+                                Ok(json!({"warm":false}))
+                            });
+                        let _ = reply.send(outcome);
+                    }
+                    Ok(Work::Search(q, reply)) => {
                         if reply.is_closed() {
                             continue;
                         }
@@ -100,15 +123,14 @@ fn run(
     index: &mut Option<Box<dyn SearchIndex>>,
     q: &Query,
 ) -> Result<Value> {
-    let guard = gate.lock().map_err(|_| anyhow::anyhow!("写入线程异常"))?;
     if index.is_none() {
+        let _hold = gate.lock().map_err(|_| anyhow::anyhow!("写入线程异常"))?;
         *index = Some(Box::new(LocalIndex::open(root, source)?));
     }
     let running = index.as_mut().expect("index initialized");
-    let update = running.catch_up(source)?;
-    drop(guard);
-    let ids = running.search(q, 200)?;
-    Ok(json!(Results { ids, update }))
+    let update = running.catch_up(source, gate)?;
+    let ranking = running.search(q, 200)?;
+    Ok(json!(Results { ranking, update }))
 }
 
 #[cfg(test)]
@@ -142,7 +164,11 @@ mod tests {
             Duration::from_millis(400),
         )?;
         assert_eq!(service.info()["warm"], false);
+        let mdb = dir.path().join("derived-postings");
+        assert!(!mdb.exists());
         let first = service.search(query("检索")).await?;
+        assert_eq!(first["update"]["postingChanges"], 1);
+        assert!(heed::env_closing_event(&mdb).is_some());
         assert_eq!(first["ids"], json!([id]));
         assert_eq!(first["update"]["fullTextChanges"], 1);
         assert_eq!(service.info()["warm"], true);
@@ -167,8 +193,14 @@ mod tests {
             }
         })
         .await?;
+        assert!(heed::env_closing_event(&mdb).is_none());
+        let reopened = service.search(query("queue")).await?;
+        assert_eq!(reopened["update"]["fullTextChanges"], 1);
+        assert_eq!(reopened["update"]["postingChanges"], 0);
+        service.reset().await?;
+        assert!(heed::env_closing_event(&mdb).is_none() && !mdb.join("data.mdb").exists());
         assert_eq!(
-            service.search(query("queue")).await?["update"]["fullTextChanges"],
+            service.search(query("queue")).await?["update"]["postingChanges"],
             1
         );
         {

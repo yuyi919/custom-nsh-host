@@ -12,7 +12,7 @@ export type Detail = Bookmark & {
   originalUrl: string; options: Options; markdown: string | null; pages: number;
 };
 export type Library = { items: Bookmark[]; rev: number };
-export type Job = { running: boolean; phase: string; seq: number; id: number | null; error: string | null };
+export type Job = { running: boolean; phase: string; seq: number; id: number | null; error: string | null; warning: string | null };
 export type Mutation = { op: "capture"; request: Capture } | { op: "rebuild" | "remove"; id: number }
   | { op: "retag"; id: number; slugs: string[] };
 

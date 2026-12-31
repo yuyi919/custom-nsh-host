@@ -108,7 +108,7 @@ pub async fn run() -> Result<()> {
     let address = listener.local_addr()?;
     stage(&ui, &project, &root, address.port())?;
     let _fixture = if test {
-        let server = crate::test_site::Fixture::new(crate::test_site::PAGE.to_owned());
+        let server = crate::test_site::Fixture::new(include_str!("demo.html").to_owned());
         fs::write(
             project.join("src/fixture.ts"),
             format!(
