@@ -111,7 +111,11 @@ pub async fn run() -> Result<()> {
         let server = crate::test_site::Fixture::new(crate::test_site::PAGE.to_owned());
         fs::write(
             project.join("src/fixture.ts"),
-            format!("export const fixtureUrl = {:?};", server.url),
+            format!(
+                "export const fixtureUrl = {:?}; export const screenshotDir = {};",
+                server.url,
+                serde_json::to_string(&env::var("BOOKMARK_TEST_SHOTS").unwrap_or_default())?
+            ),
         )?;
         Some(server)
     } else {

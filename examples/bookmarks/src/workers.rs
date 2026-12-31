@@ -2,6 +2,7 @@
 use crate::{
     browser,
     catalog::{CatalogStore, CatalogWriter},
+    index,
     model::{Capture, Id},
     store::Writer,
 };
@@ -35,6 +36,10 @@ pub(crate) enum Request {
     Remove {
         id: Id,
     },
+    Search {
+        query: index::Query,
+    },
+    IndexInfo,
     Cancel,
     Status,
     List,
@@ -98,11 +103,14 @@ pub(crate) struct Queue {
     read: SyncSender<Option<Read>>,
     write: SyncSender<Option<Request>>,
     state: Progress,
+    search: index::Service,
 }
 
 impl Queue {
     pub async fn submit(&self, request: Request) -> Result<Value> {
         match request {
+            Request::Search { query } => self.search.search(query).await,
+            Request::IndexInfo => Ok(self.search.info()),
             Request::Cancel => {
                 if self.state.job.lock().unwrap().phase == "capturing" {
                     self.state.cancel.store(true, Ordering::Relaxed);
@@ -132,18 +140,36 @@ pub(crate) struct Workers {
     pub queue: Queue,
     reader: JoinHandle<()>,
     writer: JoinHandle<()>,
+    search_thread: JoinHandle<()>,
 }
 
 impl Workers {
     pub fn start(root: &Path) -> Result<Self> {
         let mut catalog = Writer::open(root)?;
         let source = catalog.reader()?;
+        let gate = Arc::new(Mutex::new(()));
+        let ttl = std::env::var("BOOKMARK_TTL_SECONDS")
+            .ok()
+            .map(|s| s.parse::<u64>())
+            .transpose()?
+            .unwrap_or(120);
+        ensure!(
+            (1..=3600).contains(&ttl),
+            "BOOKMARK_TTL_SECONDS 应为 1 至 3600 秒"
+        );
+        let (search, search_thread) = index::spawn(
+            root.to_owned(),
+            catalog.reader()?,
+            gate.clone(),
+            std::time::Duration::from_secs(ttl),
+        )?;
         let (write, wr) = mpsc::sync_channel(1);
         let (read, rd) = mpsc::sync_channel::<Option<Read>>(8);
         let queue = Queue {
             read,
             write,
             state: Progress::default(),
+            search,
         };
         let progress = queue.state.clone();
         let writer = thread::Builder::new()
@@ -151,7 +177,7 @@ impl Workers {
             .stack_size(8 << 20)
             .spawn(move || {
                 while let Ok(Some(request)) = wr.recv() {
-                    let result = mutate(&mut catalog, request, &progress);
+                    let result = mutate(&mut catalog, request, &progress, &gate);
                     progress.finish(result);
                 }
             })?;
@@ -168,16 +194,22 @@ impl Workers {
             queue,
             reader,
             writer,
+            search_thread,
         })
     }
 
     pub fn stop(self) -> Result<()> {
         self.queue.state.cancel.store(true, Ordering::Relaxed);
         let _ = self.queue.read.send(None);
+        self.queue.search.stop();
+        let search = self.search_thread.join();
         let _ = self.queue.write.send(None);
         let reader = self.reader.join();
         let writer = self.writer.join();
-        ensure!(reader.is_ok() && writer.is_ok(), "工作线程异常结束");
+        ensure!(
+            reader.is_ok() && writer.is_ok() && search.is_ok(),
+            "工作线程异常结束"
+        );
         Ok(())
     }
 }
@@ -193,7 +225,13 @@ fn read_from(store: &dyn CatalogStore, request: Request) -> Result<Value> {
     }
 }
 
-fn mutate(store: &mut dyn CatalogWriter, request: Request, progress: &Progress) -> Result<()> {
+fn mutate(
+    store: &mut dyn CatalogWriter,
+    request: Request,
+    progress: &Progress,
+    gate: &Mutex<()>,
+) -> Result<()> {
+    let lock = || gate.lock().map_err(|_| anyhow::anyhow!("写入线程异常"));
     let id = match request {
         Request::Capture { request } => {
             let input = request.validate()?;
@@ -201,18 +239,24 @@ fn mutate(store: &mut dyn CatalogWriter, request: Request, progress: &Progress) 
             let snap = browser::capture(&input, &progress.cancel)?;
             progress.phase("saving", None);
             ensure!(!progress.cancel.load(Ordering::Relaxed), "归档已取消");
+            let _guard = lock()?;
             store.save(&input, snap)?
         }
         Request::Rebuild { id } => id,
         Request::Retag { id, slugs } => {
             progress.phase("saving", Some(id));
+            let _guard = lock()?;
             return store.retag(id, slugs);
         }
-        Request::Remove { id } => return store.remove(id),
+        Request::Remove { id } => {
+            let _guard = lock()?;
+            return store.remove(id);
+        }
         _ => bail!("不支持的写操作"),
     };
     // The commit before this point is sufficient to retry everything below offline.
     progress.phase("cleaning", Some(id));
+    let _guard = lock()?;
     store.clean(id)
 }
 

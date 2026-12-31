@@ -5,6 +5,7 @@ mod child;
 mod clean;
 #[cfg(test)]
 mod fixture;
+mod index;
 mod launcher;
 mod model;
 mod objects;

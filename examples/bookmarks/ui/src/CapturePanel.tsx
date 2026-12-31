@@ -3,6 +3,18 @@ import { Checkbox } from "nsh/base";
 import { type Capture, type Job, phaseName, splitPaths } from "./api";
 import { Button, c, caption, Field, hint, row, title } from "./controls";
 
+function Option(p: { id: string; label: string; checked: boolean; disabled: boolean; set: (v: boolean) => void }) {
+  return (
+    <Checkbox testID={p.id} checked={p.checked} disabled={p.disabled} accessibilityLabel={p.label}
+      style={{ ...row, gap: 9, cursor: "pointer" }} onChange={e => p.set(e.checked)}
+      indicatorStyle={{ ...row, justifyContent: "center", height: 18, width: 18, borderRadius: 5,
+        borderWidth: 1, borderColor: p.checked ? c.accent : "#93A9A2", backgroundColor: p.checked ? c.accent : c.paper }}
+      indicator={<Text style={{ fontSize: 13, color: "#FFFFFF", fontWeight: 700 }}>{p.checked ? "✓" : ""}</Text>}>
+      <Text style={{ ...hint, color: c.ink }}>{p.label}</Text>
+    </Checkbox>
+  );
+}
+
 export function CapturePanel(p: {
   save: (request: Capture) => void; cancel: () => void; close?: () => void;
   busy: boolean; job: Job | null; initialPath: string;
@@ -38,10 +50,8 @@ export function CapturePanel(p: {
       <View style={{ gap: 14, borderTopWidth: 1, borderColor: c.line, paddingTop: 20 }}>
         <Text style={caption}>仅本次归档</Text>
         <View style={{ ...row, gap: 24, flexWrap: "wrap" }}>
-          <Checkbox testID="hide" checked={hide()} disabled={p.busy}
-            onChange={e => hide.set(e.checked)}><Text style={hint}>存档时隐藏图片</Text></Checkbox>
-          <Checkbox testID="html" checked={html()} disabled={p.busy}
-            onChange={e => html.set(e.checked)}><Text style={hint}>跳过截图，仅归档 HTML</Text></Checkbox>
+          <Option id="hide" label="存档时隐藏图片" checked={hide()} disabled={p.busy} set={v => hide.set(v)}/>
+          <Option id="html" label="跳过截图，仅归档 HTML" checked={html()} disabled={p.busy} set={v => html.set(v)}/>
         </View>
         <View style={{ ...row, gap: 12, flexWrap: "wrap" }}>
           <Text style={hint}>截图前等待</Text>
