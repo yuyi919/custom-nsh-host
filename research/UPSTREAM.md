@@ -1,6 +1,6 @@
 # 上游对照与维护
 
-终端、Haiku、VeloFiles 与 NSH 的更新见[上游增量核对](NATIVE-MODULES.md)。下表保留已复制源码的来源及历史比较点。
+终端、Haiku、VeloFiles 与 NSH 的更新见[上游增量核对](NATIVE-MODULES.md)。播放控制与系统媒体键另见 [Spotish 调研](SPOTISH.md)。下表保留已复制源码的来源及历史比较点。
 
 每轮先从目标分支的依赖、锁文件和工作流确认实际构建内容，再对照发布资产与应用安装的 SDK，核实各平台运行时和模块来源。下表是历史核对基线。按本轮差异从[调研结论](README.md)选择需要复查的模块。先区分直接依赖、复制改写的源码和仅供阅读的项目。升级一项时保持其他基线不变，以便定位回归。
 
@@ -21,6 +21,7 @@
 | [minifish-org/nsh-ghostty](https://github.com/minifish-org/nsh-ghostty/tree/43afd626f96de9f6bbfafe535898d2a0908afdac) | Rust 终端参考 | Cargo.toml、字节流、剪贴板约定、外部构建工具 |
 | [richerfu/nsh-ghostty · 0.10.0](https://github.com/richerfu/nsh-ghostty/tree/1492f0ec0e0b9571fed60edb29b1f0e62c175d9f) | [本地适配](../backlog/decisions/decision-5%20-%20在-NSH-0.11.1-上复用-Ghostty-的已发布源码.md)两项 NSH 依赖，保留发行包内的 Rust 源码 | native/src、TSX 导出、gpu 和 pty 特性、NOTICE |
 | [zsakvo/haiku](https://github.com/zsakvo/haiku/tree/2614c26c205f6ec45007bfa0fd05b1d7ee903c72/native) | 播放架构参考 | native/Cargo.toml、haiku-audio 的 player.rs 和 playback.rs，解码与设备错误如何分层 |
+| [huacnlee/spotish · 0.1.11](https://github.com/huacnlee/spotish/tree/82c873818b560d1eacc6776d6e1281a18f5450f5) | [通用播放器交互与系统媒体控制参考](SPOTISH.md)，Apache-2.0，仅调研 | 播放状态与命令同步、托盘生命周期、媒体键注册和释放。核对 NSH 版本及各系统限制 |
 
 ## 如何比较两个上游版本
 

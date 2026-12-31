@@ -8,6 +8,8 @@
 
 [本地检索](LOCAL-SEARCH.md)记录 SQLite FTS5、heed、hannoy 与 Roaring 的组合及复核方法。[桌面播放与窗口](PLAYBACK-AND-TRAY.md)记录 Spotify 官方入口、托盘和资源生命周期。
 
+[Spotish 与通用播放器](SPOTISH.md)对照播放状态、托盘菜单和系统媒体键。后续优先让音频页和托盘共用同一播放器的状态与控制（TASK-19），Spotify 专属评估排在最后（TASK-20）。
+
 ## WebAssembly
 
 [Wasmtime 与 Wasmi 对照](WASMTIME.md)记录了 Native 和浏览器的接口边界、MoonBit 普通模块与 GC 模块、首次编译及实例复用的成本。主分支使用 Wasmtime，早期的 [Wasmi 结果](WASM.md)用作对照。发布包的可用性见 [SDK 与宿主说明](../README.md#wasm-实验接口)。
