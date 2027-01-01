@@ -4,16 +4,9 @@
 
 ## 启动
 
-在 Windows x64 或 Linux x64 桌面上安装 Node.js 22、npm 和对应版本的官方 NSH CLI。以下命令在仓库根目录运行。
+在 Windows x64 或 Linux x64 桌面上安装 Node.js 22.13+、npm、curl 和 tar。以下命令在仓库根目录运行。SDK 按宿主清单匹配上游 CLI，首次下载后复用缓存。无需在 PATH 安装 NSH。
 
-| 选用的宿主 | CLI 版本 |
-| --- | --- |
-| 本分支的 0.11.1 构建 | [NSH 0.11.1](https://github.com/longbridge/nsh/releases/tag/v0.11.1) |
-| 锁定的预发布和旧版 0.10.0 构建 | [NSH 0.10.0](https://github.com/longbridge/nsh/releases/tag/v0.10.0) |
-
-先用 `node playground setup --ci=RUN_ID` 查看产物的 NSH 版本。此命令可单独下载、校验并生成绑定，无需安装 CLI。运行前用 `nsh --version` 核对正式版。
-
-如果通过[官方脚本](https://github.com/longbridge/nsh/blob/9b9260cd8ce04e797729e424c6188f79715bce85/website/docs/installation.md)安装，`nsh upgrade stable` 会升级到**最新稳定版**。需要固定版本时，安装脚本支持用 `NSH_VERSION` 指定标签（如 `v0.11.1`）。已有两个版本时可用 `NSH_BIN` 指向要运行的 CLI 可执行文件。如果 `NSH_HOST_DIR` 自带 `bin/nsh` 或 `bin/nsh.exe`，优先使用该文件。版本不符会在启动前退出。
+用 `node playground setup` 提前准备 CLI 和编辑器声明。日常运行可直接执行 `node playground`。若要指定已有的编译器，用 `NSH_BIN` 指向对应的正式版 CLI。若 `NSH_HOST_DIR` 自带 `bin/nsh` 或 `bin/nsh.exe`，优先使用该文件。版本不符会在启动前退出。
 
 Linux CI 使用 Ubuntu 24.04 x64。0.11.1 的 Native 二进制引用的最高非弱 glibc 符号版本为 `GLIBC_2.35`。运行还需 GTK 4.14 及以上版本和 ALSA 运行库。Ubuntu 24.04 对应 `libgtk-4-1` 和 `libasound2t64`。启动需要这些共享库，播放才需要实际输出设备。处理中文请安装相应字体。Git 状态依赖系统 Git。
 
@@ -31,7 +24,7 @@ node playground --ci=RUN_ID
 node playground
 ```
 
-默认版本由 [package-lock.json](package-lock.json) 固定，需配对 0.10.0 CLI。首次启动自动安装 SDK、按平台下载 Native 并校验。当前的 `0.0.3-dev.50217152568` 可用图标和搜索，缺少 Wasm、Ghostty、AudioDeck 和 FileTools。对应页面会提示切换宿主。
+默认版本由 [package-lock.json](package-lock.json) 固定。首次启动自动安装 SDK、按平台下载 Native 并校验。`--ci` 和 `--ci=RUN_ID` 只改变本次运行，需在对应的开发、检查或测试命令中显式传入。
 
 ![在 Linux Native 运行的图标工坊，可搜索 Lucide 图标、修改尺寸、线宽和颜色并复制 TSX](preview.png)
 
@@ -120,7 +113,7 @@ node playground --ci=RUN_ID --moonbit
 - `--ci` 按平台选择本仓库 `hosts.yml` 最近可用的 `main` 推送产物，核对提交与 SHA-256，缓存到 `target/playground/`。其他平台还在构建或失败时也可以使用。每次启动会向 GitHub 查询元数据。Linux 解压需要 `unzip` 和 `tar`，Windows 使用系统自带的 `tar`。
 - `node playground --ci=RUN_ID` 可试用指定构建，替换为本仓库 **NSH desktop binaries** 的数字运行编号。仅接受本仓分支的 push 或手动运行，拒绝 PR、fork 和其他工作流。请确认信任该提交后再运行。
 - 默认发布包使用 `npm ci` 和 SDK 的 `curl`、`tar` 下载逻辑。宿主缓存位于 `playground/node_modules/.cache/nsh-host/`。
-- 复现指定构建时用 `NSH_HOST_DIR` 指向已解压的 **Native 根目录**，与 `--ci` 互斥。该目录应同时包含 `runtime/`、`native-modules.json` 和 `icons/lucide.ts`。这种方式也适合离线或开发分支的产物。
+- 复现指定构建时用 `NSH_HOST_DIR` 指向已解压的 **Native 根目录**，与 `--ci` 互斥。该目录应同时包含 `runtime/`、`native-modules.json` 和 `icons/lucide.ts`，Windows 还需 `tools/nsh-launch.exe`。这种方式也适合离线或开发分支的产物。
 
 ```powershell
 $env:NSH_HOST_DIR = 'D:\builds\my-native'

@@ -4,23 +4,23 @@ Folio 用本机 Chrome、Edge 或 Chromium 归档网页。窗口运行在本仓�
 
 ## 从仓库根运行
 
-准备 Node.js 22.13+、[NSH 0.11.1 CLI](https://github.com/longbridge/nsh/releases/tag/v0.11.1) 和已登录的 GitHub CLI。完整归档首次需 Rust 1.92+ 和平台 C 工具链（Windows 用 MSVC），本地只编译示例工具。Linux 使用桌面会话，需已安装自定义 Native 宿主的[系统依赖](../../README.md)。
-
-1. 在 [NSH desktop binaries](https://github.com/yuyi919/custom-nsh-host/actions/workflows/hosts.yml) 选择含 `LocalCatalog` 的本分支构建，把下方 `RUN_ID` 换成页面地址末尾的数字。也可将 `NSH_HOST_DIR` 设为**已解压**的 Native 产物根目录（含 `native-modules.json`、`icons/`、`runtime/`），此时去掉 `--ci=RUN_ID`，无需 GitHub CLI。
-2. 运行以下命令。第一次 `setup` 校验自定义宿主、生成编辑器声明、构建按需工具并记住 CI 产物。后续直接运行第二行。
+准备 Node.js 22.13+、npm、curl 和 tar。Linux 使用桌面会话并安装 [Native 所需的系统库](../../playground/README.md#启动)。从仓库根目录运行，首次需联网获取[锁定的 SDK](../../playground/package-lock.json)、匹配的官方 CLI 和自定义宿主。
 
 ```sh
-node examples/bookmarks setup --ci=RUN_ID
-node examples/bookmarks
+node examples/bookmarks --no-tool
 ```
 
-[启动器](run.mjs)复用 Playground 的产物选择和摘要校验，通过 SDK 的 `plan` 设置 `NSH_RUNTIME`，在临时工程安装实际二进制的模块映射与声明，再调用 `nsh dev`。界面源码变化会同步过去。版本、导出或清单不匹配时会停止。直接执行 `nsh run` 会绕开这条链路。更新 Rust 工具后重跑 `setup`。切换到最新主干产物可用 `--ci`，前提是主干已包含相应导出。
+需要归档时，安装 Rust 1.92+ 和平台 C 工具链（Windows 用 MSVC），然后执行 `node examples/bookmarks`。首次会编译 `folio-tool`，之后复用。修改工具后执行 `node examples/bookmarks setup` 重新准备。`--no-tool` 在 Windows 和 Linux 都无需 Cargo。
+
+[示例入口](run.mjs)通过[统一 SDK](../../sdk/README.md)校验二进制、版本与 `LocalCatalog` 导出，在临时工程安装实际模块映射和声明。界面源码变化会同步过去。版本或导出不匹配会停止，直接执行 `nsh run` 会绕开这些检查。
+
+试验其他宿主时，执行 `node examples/bookmarks --ci=RUN_ID --no-tool`。编号取自[已上传对应 Native 的运行](https://github.com/yuyi919/custom-nsh-host/actions/workflows/hosts.yml)，需登录 GitHub CLI。`--ci` 跟随主分支。每次命令都需显式选择，否则使用锁定预发布。也可设置 `NSH_HOST_DIR` 指向含 `native-modules.json`、`icons/` 和 `runtime/` 的解压根目录，Windows 还需 `tools/nsh-launch.exe`。不要同时设置 `--ci`。
 
 | 运行选项或环境变量 | 用途 |
 | --- | --- |
-| `--no-tool` | 关掉新增归档、重新清洗和推理，移除进程授权。阅读、分类、编辑关系、三模式基础检索和删除仍可用。首次在 Windows 会构建用于管理 CLI 的小型启动器 |
+| `--no-tool` | 关掉新增归档、重新清洗和推理，移除进程授权。阅读、分类、编辑关系、三模式基础检索和删除仍可用 |
 | `--clip` | 显式启用[离线 CLIP](docs/clip.md)。先配置本地模型与 ONNX Runtime，启动时也要带此参数 |
-| `NSH_BIN` | CLI 可执行文件的绝对路径，默认从 PATH 找 `nsh` |
+| `NSH_BIN` | 显式指定与宿主配套的 CLI，默认由 SDK 准备 |
 | `FOLIO_TOOL` | 使用自己提供的可信 `folio-tool` 绝对路径，跳过工具编译。须与所选功能匹配 |
 | `BOOKMARK_BROWSER` | 本机浏览器可执行文件绝对路径，默认探测系统安装位置 |
 | `BOOKMARK_TTL_SECONDS` | 检索空闲释放时间，默认 120，范围 1–3600 秒 |
@@ -85,6 +85,8 @@ node examples/bookmarks --import-legacy="/absolute/path/to/dev.baldron.bookmarks
 [宿主扩展说明](../../research/LOCAL-SEARCH.md#应用接入与-dive-mem-预留)列出了 DIVE-MEM 可复用的溯源、特征空间、关系和业务表扩展方式，以及按需工具的文件协议。
 
 ## 平台验收
+
+下表记录上一轮应用能力验收。该轮 Windows 归档不含新版启动器，日常使用请按上方说明选择锁定的预发布。
 
 [构建 52947847875](https://github.com/yuyi919/custom-nsh-host/actions/runs/52947847875) 使用提交 [e8fa994](https://github.com/yuyi919/custom-nsh-host/commit/e8fa9942587f96f5b9abf21d654fd2edcab62530) 和 NSH 0.11.1。产物在 Actions 保留期内可用 `node examples/bookmarks setup --ci=52947847875` 选取。过期后请选新的兼容构建。
 

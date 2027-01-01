@@ -8,6 +8,7 @@ import { plan, system } from "./runtime.mjs";
 import { installArchive } from "./setup.mjs";
 import { checkVersions, current, ext, toolchain } from "./toolchain.mjs";
 
+export { current as nshVersion };
 export const platform = system + "-" + process.arch;
 const json = file => JSON.parse(readFileSync(file, "utf8"));
 const command = (launch, exe, args) => launch.supervisor
@@ -103,10 +104,14 @@ export function prepare({
   } else if (!layout && backend === "cli") {
     delete env.NSH_RUNTIME;
   }
-  if (isAbsolute(cli)) {
-    const key = Object.keys(env).find(k => k.toLowerCase() === "path") || "PATH";
-    env[key] = dirname(cli) + delimiter + (env[key] || "");
-  }
+  // Resolve application tools against the project root, even for a staged
+  // application in a different cwd. Avoid shell interpolation and PATH edits
+  // in consumers, notably on Windows where the key is usually "Path".
+  const pathKey = Object.keys(env).find(k => k.toLowerCase() === "path") || "PATH";
+  const paths = [];
+  if (env.NSH_HOST_PREPEND_PATH) paths.push(resolve(root, env.NSH_HOST_PREPEND_PATH));
+  if (isAbsolute(cli)) paths.push(dirname(cli));
+  if (paths.length) env[pathKey] = [...paths, env[pathKey]].filter(Boolean).join(delimiter);
   const launch = { root, cli, env, backend, source, version, supervisor, binary, manifest, dir: layout?.dir };
   checkVersions(version, invoke(launch, ["--version"]).trim());
   if (verify) verifyHost(launch);

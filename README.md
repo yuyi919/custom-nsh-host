@@ -4,29 +4,35 @@
 
 ## 试用宿主
 
-试用本分支的 Windows 或 Linux x64 Native，请安装 Node.js 22、npm 和[官方 NSH 0.11.1 CLI](https://github.com/longbridge/nsh/releases/tag/v0.11.1)，并登录 GitHub CLI。在仓库根目录执行下列命令，把 `RUN_ID` 换成[本分支已上传 Native 的运行编号](https://github.com/yuyi919/custom-nsh-host/actions/workflows/hosts.yml)。无需本地编译。
+在 Windows x64 或 Linux x64 上准备 Node.js 22.13+、npm、curl 和 tar。首次启动需要网络。两个示例共用 [Playground 的锁文件](playground/package-lock.json)，SDK 负责下载并校验官方 CLI 和自定义 Native。无需全局安装 NSH 或修改 PATH。
 
 ```sh
-node playground --ci=RUN_ID
+node playground
+node examples/bookmarks --no-tool
 ```
 
-`node playground --ci` 跟随主分支，可能与开发分支版本不同。`node playground` 使用锁定的旧预发布，仍需 0.10.0 CLI。在「宿主信息」核对来源和可用能力。详见 [Playground 启动、截图与测试](playground/README.md)。
+[Playground](playground/README.md) 展示原生模块和当前导出。[Folio](examples/bookmarks/README.md) 的浏览模式不编译 Rust。完整归档需要 Chrome、Edge 或 Chromium，首次运行 `node examples/bookmarks` 会编译专用工具。Windows 的进程管理器已随平台包发布。
 
-[Folio 书签示例](examples/bookmarks/README.md) 使用同一个自定义 Native 宿主。选择导出 `LocalCatalog` 的构建，执行 `node examples/bookmarks setup --ci=RUN_ID` 后用 `node examples/bookmarks` 启动。首次归档需本机 Chrome、Edge 或 Chromium，`setup` 会用 Rust 构建示例工具。只需浏览已有库时，两条命令都可加 `--no-tool`，Windows 首次仍需编译小型启动器。
+试验分支产物时，登录 GitHub CLI，将 `--ci=RUN_ID` 加到本次命令。编号取自[已上传对应 Native 产物的运行](https://github.com/yuyi919/custom-nsh-host/actions/workflows/hosts.yml)。`--ci` 选择主分支最近可用的构建。下次省略参数即可回到锁定版本。
 
 ## 应用使用的 SDK
 
-应用实际使用的版本以其 `package.json` 和锁文件为准。[v0.0.3-dev.50217152568](https://github.com/yuyi919/custom-nsh-host/releases/tag/v0.0.3-dev.50217152568) 的 `nsh-host.tgz` 与 Windows、Linux x64 Native 来自[同一轮构建](https://github.com/yuyi919/custom-nsh-host/actions/runs/50217152568)，支持从 `baldron-nsh-native` 导入。该轮未发布 CLI、GPUI 或 macOS 构建。**这份预发布需要官方 NSH 0.10.0 CLI**。部分发布会沿用其他平台的旧包。切换版本时，按当前平台 `native-modules.json` 的 `nsh` 字段匹配 CLI，再生成类型和字节码。
+把同一发布中的 `nsh-host.tgz` 作为 `@yuyi919/nsh-host` 开发依赖，提交包管理器锁文件。SDK 只需锁一次，不需要单独填写平台 URL、哈希或上游 CLI 版本。发布地址可以直接参考 [package.json](playground/package.json)。详见 [SDK 命令与选择规则](sdk/README.md)。
 
-安装应用依赖后，在应用仓库根目录运行 `vp run nsh:setup`（SDK 命令为 `pnpm exec nsh-host setup`）。默认本地 Native 路径按 SDK 的 `package.json#nshPlatforms` 下载当前平台包，校验 SHA-256，缓存在 `node_modules/.cache/nsh-host`。应用启动脚本通过 `@yuyi919/nsh-host/runtime` 的 `selectHost()?.environment()` 取得 `NSH_RUNTIME` 并传给 CLI。单独执行 setup 不会修改父 shell。
+```sh
+pnpm exec nsh-host doctor --json
+pnpm exec nsh-host dev
+pnpm exec nsh-host test app
+pnpm exec nsh-host web
+```
 
-- [build.py](build.py) 调用 Native 的 `--describe-custom-nsh` 导出 `native-modules.json`。[setup](sdk/lib/bindings.mjs) 据此在应用 `node_modules` 写入 `baldron-nsh-native` 和 `nsh-icon` 的 JS 桥接入口与类型声明，另将 `icons/lucide.ts` 写为 `nsh-icon-lucide/index.ts`。只有历史版本 `0.0.0-dev.50134851153` 缺清单时可使用内置兼容声明。旧宿主注册名为 `dschat-native` 时，SDK 仍生成 `baldron-nsh-native` 入口并调用旧注册表。清理依赖后须重新 setup。
-- 应用可按包名直接导入上述模块。官方 CLI 不会自动从定制宿主生成这些入口。类型检查通过后仍需在对应 Native 实测调用，Windows 才提供 QuickSearch。
-- [选择逻辑](sdk/lib/runtime.mjs) 遇到显式 `NSH_BIN`、`NSH_BACKEND=cli`、需本地 Rust 构建的应用或依赖锁信息不足时跳过适配。自动下载仅适用于索引内的 Native 平台，CI 需设 `NSH_USE_PREBUILT=1`。显式 `NSH_HOST_DIR` 使用本地布局，跳过下载和入口生成，GPUI 还需目录内有 CLI。
+- [SDK](sdk/lib/launcher.mjs) 每次运行都会准备所需的工具。可以先执行 `nsh-host setup` 预热缓存和生成编辑器声明。普通开发默认优先选择 Native。CI 中设置 `NSH_USE_PREBUILT=1` 允许自动选择，或为依赖原生模块的命令传 `--require-host`，缺少可用的自定义宿主时直接失败。
+- [build.py](build.py) 调用 Native 的 `--describe-custom-nsh` 导出 `native-modules.json`。[绑定生成器](sdk/lib/bindings.mjs) 在应用的 `node_modules` 生成 `baldron-nsh-native`、`nsh-icon` 的 JS 入口和类型，以及 `nsh-icon-lucide/index.ts`。模块可直接导入。宿主须实际注册这些能力，Windows 才提供 QuickSearch。
+- 普通 NSH 参数原样传递。`nsh-host dev --target gpui` 和 `nsh-host package --target web` 选择相应的官方组件。仅 Native 提供本仓的定制导出。`NSH_BACKEND=cli` 可切换到官方工具链。
 
 ## 本地检索、终端、音频和文件工具
 
-用包含对应导出的 Native 构建运行 [Playground](playground/README.md)。能力由所选二进制的 `native-modules.json` 决定。上面的 `0.0.3-dev.50217152568` 尚未包含以下功能。具体接口、授权和资源上限见[原生模块使用说明](playground/NATIVE.md)。
+用包含对应导出的 Native 构建运行 [Playground](playground/README.md)。能力由所选二进制的 `native-modules.json` 决定。具体接口、授权和资源上限见[原生模块使用说明](playground/NATIVE.md)。
 
 - `baldron-nsh-native` 提供 Ghostty 原生组件、离屏 VT 和显式授权的 `LocalPty`。只显示终端时无需启动 Shell。用户请求本地会话后用 `await LocalPty.open(cols, rows)` 在后台启动。参考 [Terminal.tsx](playground/src/Terminal.tsx)。
 - `SqliteStore` 提供持久文档和 FTS5 BM25 全文搜索，`HeedStore` 保存应用键值。`Sdr` 在 Rust 内持有稀疏特征，`VectorIndex` 用 hannoy 搜索应用提供的向量。`LocalCatalog` 为 [Folio 书签示例](examples/bookmarks/README.md) 和其他应用提供可追溯目录、显式关联、内存全文和可重建的位倒排。见[本地检索与过滤](research/LOCAL-SEARCH.md)。
@@ -61,7 +67,7 @@ async function increment(bytes: Uint8Array) {
 - 共同接口面向无 imports 的核心 Wasm。使用 i32、f32、f64 参数，允许无返回值或一个数值结果。读写要求模块导出名为 `memory` 的线性内存，按字节寻址并复制。暂不提供 WASI、JS 回调、i64、多返回值和 wasm-bindgen 胶水层。模块和单次读写分别限制为 8 MiB。
 - `await instantiateWasm(bytes, nativeModule)` 在支持 `WasmInstance.instantiate` 的 Native 上把编译和启动函数交给工作线程。旧宿主回退到同步构造器。Web 继续使用浏览器的异步编译和实例化。复用实例能省去重复编译。具体测量和各模块分工见[线程与响应性](research/THREADING.md)。
 - 仅运行可信的小型计算模块。实例的 `call`、`read`、`write` 同步执行，长计算或大块复制仍可能拖慢交互。原生每实例最多一张 65,536 项表。一个线性内存和独立的 GC 堆各有 64 MiB 上限，编译器、机器码和宿主开销另计。启动函数及每次调用分别有 500 万 Wasmtime fuel，编译期间不计 fuel。浏览器遵循自身资源限制，没有等价的 fuel 保护。不要把此接口用作不可信代码的隔离工作区。
-- 使用与宿主配套的官方 CLI（本分支为 NSH 0.11.1）、Python 3.12 和 npm 验证。执行 `python ci/smoke_wasm.py web --out target/wasm-web` 后用 HTTP 服务打开输出中的 WasmProbe，预期显示 `Wasm result 41 42 42`。解压 Native 构建包后执行 `python ci/smoke_wasm.py linux --runtime <解压目录>/runtime`，Windows 将 linux 换成 windows。示例打包本地 SDK，无需发布。
+- 使用 Node.js、Python 3.12 和 npm 验证。冒烟脚本由打包后的 SDK 选择 CLI。执行 `python ci/smoke_wasm.py web --out target/wasm-web` 后用 HTTP 服务打开输出中的 WasmProbe，预期显示 `Wasm result 41 42 42`。解压 Native 构建包后执行 `python ci/smoke_wasm.py linux --runtime <解压目录>/runtime`，Windows 将 linux 换成 windows。示例打包本地 SDK，无需发布。
 
 ## 可构建目标
 

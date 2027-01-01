@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -86,7 +86,11 @@ test("reject corrupted official components and mismatched selections before exec
 
 test("strict selection checks the binary, no environment or diagnostic noise in JSON", posix, t => {
   const { root, env, run, registry } = app(t);
+  const original = env.PATH;
+  env.NSH_HOST_PREPEND_PATH = "tools with spaces";
   const launch = prepare({root, env, requireHost:true, verify:true});
+  assert.equal(launch.env.PATH.split(delimiter)[0], join(root, "tools with spaces"));
+  assert.equal(env.PATH, original);
   assert.equal(launch.env.NSH_HOST_TOKEN, undefined);
   assert.equal(env.NSH_HOST_TOKEN, "not-for-the-app");
   assert.ok(existsSync(join(root,"node_modules/demo-native/index.d.ts")));

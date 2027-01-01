@@ -4,6 +4,7 @@
 
 ## 当前边界
 
+- [ADR 21 · 由 SDK 统一准备 NSH 工具链和启动桌面宿主](../../backlog/decisions/decision-21%20-%20由-SDK-统一准备-NSH-工具链和启动桌面宿主.md)。版本、绑定和 Windows 进程管理由 SDK 负责。Folio 只准备临时工程和按需工具。
 - [ADR 18 · 自定义桌面宿主与按需工具](../../backlog/decisions/decision-18%20-%20由自定义桌面宿主管理目录，外部工具只做按需转换.md)。NSH 加载宿主导出的类。CDP、离线清洗和可选推理属于外围工具。
 - [ADR 19 · LocalCatalog 的 SQLite 真值、对象与派生检索](../../backlog/decisions/decision-19%20-%20用分库的-LocalCatalog-统一-SQLite-真值、不可变对象和派生-SDR-倒排.md)。包含命名空间、带版本的空间、删除墓碑、关系和 Windows 关闭协议。
 - [ADR 20 · 内存 FTS5 与中日韩双字](../../backlog/decisions/decision-20%20-%20用内存-FTS5-和双字分词复用宿主全文能力.md)。复用 bundled SQLite，词法与画面结果按排名融合。

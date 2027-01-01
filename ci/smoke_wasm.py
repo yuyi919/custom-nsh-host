@@ -20,6 +20,7 @@ def main():
     parser.add_argument("--out", type=Path, help="Web package output directory")
     args = parser.parse_args()
     env = os.environ.copy()
+    env.setdefault("NSH_TOOLCHAIN_CACHE", str(ROOT / "playground/node_modules/.cache/nsh-host/toolchain"))
     if args.target == "web":
         if not args.out:
             parser.error("provide --out for Web")
@@ -27,7 +28,7 @@ def main():
     else:
         if not args.runtime or not (args.runtime / args.target).is_dir():
             parser.error("provide --runtime for the matching Native artifact")
-        env["NSH_RUNTIME"] = str(args.runtime.resolve())
+        env["NSH_HOST_DIR"] = str(args.runtime.resolve().parent)
         command = ["test", "Probe.test.tsx", "--target", args.target, "-v"]
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -49,7 +50,12 @@ def main():
             "extends": "./.nsh/tsconfig.json", "include": ["*.tsx", "fixture.ts"],
         }))
         for argv in (["check"], command):
-            subprocess.run(["nsh", *argv], cwd=root, env=env, check=True, timeout=90)
+            runner = ["node", scope / "nsh-host/bin/nsh-host.mjs"]
+            if args.target != "web":
+                runner.append("--require-host")
+            else:
+                env["NSH_BACKEND"] = "web"
+            subprocess.run([*runner, *argv], cwd=root, env=env, check=True, timeout=300)
 
 
 if __name__ == "__main__":
