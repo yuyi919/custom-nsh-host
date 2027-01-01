@@ -63,7 +63,9 @@ function warnStaleBinding(modules) {
 export function installBindings(dir, root = process.cwd()) {
   const modules = join(root, "node_modules");
   const file = join(dir, "native-modules.json");
-  const sets = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).sets : legacy(dir);
+  const manifest = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+  const sets = manifest ? manifest.sets : legacy(dir);
+  const props = manifest?.nsh === "0.10.0" ? "ViewProps as ComponentHostProps" : "ComponentHostProps";
   if (!sets?.length) throw Error("Empty Native module manifest");
   const lucide = readFileSync(join(dir, "icons/lucide.ts"), "utf8");
   const imports = [];
@@ -77,13 +79,13 @@ export function installBindings(dir, root = process.cwd()) {
     writeEntry(modules, entry, {
       "index.js": `import { nativeModule } from "nsh";\nexport const { ${names.join(", ")} } = nativeModule(${JSON.stringify(set.specifier)});\n`,
       "index.d.ts":
-        'import type { JSX, ViewRef, ComponentHostProps } from "nsh/types";\n' +
+        'import type { JSX, ViewRef, ' + props + ' } from "nsh/types";\n' +
         set.declarations,
     });
   }
   writeEntry(modules, "nsh-icon-lucide", { "index.ts": lucide });
   if (imports.includes("baldron-nsh-native")) warnStaleBinding(modules);
-  console.log("NSH imports:", [...imports, "nsh-icon-lucide"].join(", "));
+  console.error("NSH imports:", [...imports, "nsh-icon-lucide"].join(", "));
 }
 
 // Repository examples can use the same SDK subpath before an SDK is published.

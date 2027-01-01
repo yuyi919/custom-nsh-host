@@ -73,7 +73,7 @@ done
 ## 宿主升级和验证顺序
 
 1. 在干净的宿主工作树升级。先保存已有 nsh/ 的人工修改，使用新工作树重新生成。只改生成目录会丢失修改。[prepare.py](../prepare.py) 对已有目录只校验 HEAD，且每次执行都会从 locks/ 恢复两个工作区的锁文件。
-2. 在 [ci/upstream.py](../ci/upstream.py) 固定 `NSH_VERSION`、`NSH_REV` 和官方 CLI 的归档摘要。核对 [prepare.py](../prepare.py) 的注册入口、[Playground 版本配对](../playground/versions.mjs)和旧预发布的可用性。0.11.1 已移除 macOS 原有的可选 Icon 注册分支，五个入口都应只注册一次。确认 Ghostty 能否直接支持目标版本。若仍需本地适配，核对上游校验值和两项依赖，确认三个工作区都只解析到同源的核心和组件库。更新图标时同步两份版本、两份校验和、许可证与 TS 路径。更新 FFF 时检查 native 对文件列表和监听器的假设。
+2. 在 [SDK 版本清单](../sdk/lib/toolchains.json) 更新当前版本、各平台官方 CLI、Web 和 GPUI 的归档摘要，在 [ci/upstream.py](../ci/upstream.py) 固定对应的 `NSH_REV`。核对 [prepare.py](../prepare.py) 的注册入口、[SDK 版本配对](../sdk/lib/toolchain.mjs)和旧预发布的可用性。0.11.1 已移除 macOS 原有的可选 Icon 注册分支，五个入口都应只注册一次。确认 Ghostty 能否直接支持目标版本。若仍需本地适配，核对上游校验值和两项依赖，确认三个工作区都只解析到同源的核心和组件库。更新图标时同步两份版本、两份校验和、许可证与 TS 路径。更新 FFF 时检查 native 对文件列表和监听器的假设。
 3. 从仓库根目录运行以下检查。仅在有意改变依赖时执行中间的锁文件刷新步骤，先保存结果再重新执行 prepare.py。
 
 ```bash

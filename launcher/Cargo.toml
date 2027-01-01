@@ -1,0 +1,15 @@
+[package]
+name = "nsh-launch"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+[workspace]
+
+[target.'cfg(windows)'.dependencies]
+process-wrap = { version = "=11.0.0", default-features = false, features = ["std", "creation-flags", "job-object", "kill-on-drop"] }
+windows = { version = "=0.62.2", features = ["Win32_System_Threading"] }
+
+[profile.release]
+strip = true

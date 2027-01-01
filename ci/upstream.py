@@ -1,16 +1,14 @@
 """Reproducible inputs shared by preparation, packing and the CLI smoke test."""
 
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
 
-NSH_VERSION = "0.11.1"
+TOOLCHAINS = json.loads((Path(__file__).resolve().parents[1] / "sdk/lib/toolchains.json").read_text())
+NSH_VERSION = TOOLCHAINS["current"]
 NSH_REV = "9b9260cd8ce04e797729e424c6188f79715bce85"
-CLI_SHA256 = {
-    "nsh-linux-x86_64.tar.gz": "2458511b198e31e2c561a5ca4ac34bc84d0f4bcf3359eff6980d3c23385087b5",
-    "nsh-windows-x86_64.zip": "1fd76c6694523373cdcc0e7fdc9c9c18d3e8d4e8bd88e7c925d0a51134435be6",
-}
 
 # This release only declares NSH 0.10 dependencies. prepare.py retargets the
 # manifest of the verified crate, leaving the upstream Rust sources untouched.

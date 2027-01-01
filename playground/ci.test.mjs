@@ -3,8 +3,8 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { extractHost, findArtifact, selectedRun } from "./ci.mjs";
-import { checkVersions } from "./versions.mjs";
+import { extractHost, findArtifact, selectedRun } from "../sdk/lib/ci.mjs";
+import { checkVersions } from "../sdk/lib/toolchain.mjs";
 
 const main = [
   { databaseId: 13, headSha: "new" },

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-const system = { win32: "windows", darwin: "macos", linux: "linux" }[process.platform];
+export const system = { win32: "windows", darwin: "macos", linux: "linux" }[process.platform];
 export const platform = process.platform + "-" + process.arch;
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
 
@@ -21,7 +21,8 @@ export function requiresLocalHost(app, lock, os = system) {
 }
 
 // setup and the app command can run in separate processes. Keep selection read-only.
-export function plan(root = process.cwd(), env = process.env) {
+export function plan(root = process.cwd(), env = process.env, platforms,
+  cache = join(root, "node_modules", ".cache", "nsh-host")) {
   const backend = env.NSH_BACKEND || "native";
   if (env.NSH_BIN || backend === "cli") return null;
   if (!["native", "gpui"].includes(backend)) throw Error("Expected native, gpui or cli");
@@ -32,17 +33,18 @@ export function plan(root = process.cwd(), env = process.env) {
     return null;
   const asset = local
     ? null
-    : json(new URL("../package.json", import.meta.url)).nshPlatforms[platform];
+    : (platforms ?? json(new URL("../package.json", import.meta.url)).nshPlatforms)[platform];
   if (!local && !asset) return null;
   if (asset && !/^[a-f0-9]{64}$/.test(asset.sha256)) throw Error("Missing host checksum");
-  const dir = local || join(root, "node_modules", ".cache", "nsh-host", asset.sha256);
+  const dir = local || join(cache, asset.sha256);
   const runtime = backend === "gpui" ? backend : system;
   const ext = process.platform === "win32" ? ".exe" : "";
   const cli = join(dir, "bin", "nsh" + ext);
   const executable = join("runtime", runtime, "nsh-" + runtime + "-host" + ext);
   const ready = (base = dir) =>
     existsSync(join(base, executable)) &&
-    (local ? backend === "native" || existsSync(cli) : existsSync(join(base, "package.json")));
+    (local ? backend === "native" || existsSync(cli) :
+      existsSync(join(base, "package.json")) && existsSync(join(base, "icons", "lucide.ts")));
   if (local && !ready()) throw Error("Incomplete NSH_HOST_DIR: " + local);
   function environment() {
     const vars = { NSH_RUNTIME: join(dir, "runtime") };

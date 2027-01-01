@@ -32,13 +32,17 @@ def pack(archive, tag, *, backfill=False):
     platform = SYSTEMS[system]
     package = f"nsh-host-native-{platform}-{cpu}"
     executable = f"runtime/{system}/nsh-{system}-host" + (".exe" if system == "windows" else "")
+    files = {executable, "native-modules.json"}
+    launcher = "tools/nsh-launch.exe"
+    if system == "windows":
+        files.add(launcher)
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         with tarfile.open(archive, "r:gz") as source:
             for member in source:
                 if not member.isfile():
                     raise ValueError(f"Unexpected archive entry: {member.name}")
-                if member.name in (executable, "native-modules.json") or member.name.startswith(("licenses/", "icons/")):
+                if member.name in files or member.name.startswith(("licenses/", "icons/")):
                     source.extract(member, root, filter="data")
         registry = root / "native-modules.json"
         if not backfill or registry.exists():
@@ -50,13 +54,17 @@ def pack(archive, tag, *, backfill=False):
         if not binary.stat().st_size:
             raise ValueError("Empty Native host")
         binary.chmod(0o755)
+        if system == "windows" and (not backfill or (root / launcher).exists()):
+            if not (root / launcher).is_file() or not (root / launcher).stat().st_size:
+                raise ValueError("Missing or empty Windows launcher")
+            (root / launcher).chmod(0o755)
         manifest = {
             "name": "@yuyi919/" + package,
             "version": tag.removeprefix("v"),
             "os": [platform], "cpu": [cpu],
             "repository": "github:yuyi919/custom-nsh-host",
             "license": "SEE LICENSE IN licenses/",
-            "files": ["native-modules.json", "runtime", "licenses", "icons"],
+            "files": ["native-modules.json", "runtime", "licenses", "icons", "tools"],
             "exports": {"./package.json": "./package.json"},
         }
         return npm_pack(root, manifest, archive.with_name(package + ".tgz"))
@@ -102,15 +110,17 @@ def pack_sdk(directory, tag, platforms, source=SDK):
         for folder in ("bin", "lib"):
             shutil.copytree(source / folder, root / folder)
         (root / "bin/nsh-host.mjs").chmod(0o755)
-        if not (root / "lib/runtime.mjs").is_file():
-            raise ValueError("Missing SDK runtime")
+        for name in ("runtime.mjs", "launcher.mjs", "toolchains.json"):
+            if not (root / "lib" / name).is_file():
+                raise ValueError(f"Missing SDK file {name}")
         manifest = {
             "name": "@yuyi919/nsh-host",
             "version": tag.removeprefix("v"),
             "repository": "github:yuyi919/custom-nsh-host",
             "type": "module",
             "bin": {"nsh-host": "./bin/nsh-host.mjs"},
-            "exports": {"./runtime": "./lib/runtime.mjs", "./package.json": "./package.json",
+            "exports": {"./launcher": "./lib/launcher.mjs", "./runtime": "./lib/runtime.mjs",
+                        "./package.json": "./package.json",
                         "./catalog": {"types": "./lib/catalog.d.mts", "default": "./lib/catalog.mjs"},
                         "./wasm": {"types": "./lib/wasm.d.mts", "default": "./lib/wasm.mjs"}},
             "files": ["bin", "lib"],

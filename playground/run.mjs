@@ -1,20 +1,15 @@
 // The only development entry point. The NSH app itself never downloads or builds a host.
-import { execFileSync, execSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fixtureServer, makeAudio } from "./audio-fixtures.mjs";
-import { checkVersions } from "./versions.mjs";
-import { fromCI } from "./ci.mjs";
-import { plan } from "../sdk/lib/runtime.mjs";
-import { installArchive } from "../sdk/lib/setup.mjs";
-import { installBindings } from "../sdk/lib/bindings.mjs";
+import { execute, platform } from "../sdk/lib/launcher.mjs";
+import { system as target } from "../sdk/lib/runtime.mjs";
+import { example } from "../examples/launch.mjs";
 
 const app = dirname(fileURLToPath(import.meta.url));
 const repo = dirname(app);
-const target = { win32: "windows", linux: "linux", darwin: "macos" }[process.platform];
-const platform = target + "-" + process.arch;
-const json = (path) => JSON.parse(readFileSync(path, "utf8"));
 const options = process.argv.slice(2);
 const command = options.find((v) => !v.startsWith("-")) || "dev";
 const ci = options.find((v) => /^--ci(?:=[1-9]\d*)?$/.test(v));
@@ -22,20 +17,7 @@ const filter = command === "test" ? options.find((v) => /^--filter=.+/.test(v)) 
 const moonbit = options.includes("--moonbit");
 const streamDemo = options.includes("--stream-demo");
 
-async function released() {
-  const spec = join(app, "node_modules/@yuyi919/nsh-host/package.json");
-  const locked = json(join(app, "package-lock.json")).packages["node_modules/@yuyi919/nsh-host"];
-  if (!existsSync(spec) || json(spec).version !== locked.version) {
-    execSync("npm ci --ignore-scripts --no-fund --no-audit", { cwd: app, stdio: "inherit" });
-  }
-  const sdk = await import("@yuyi919/nsh-host/runtime");
-  const layout = sdk.plan(app, {});
-  if (!layout) throw Error("No published Native package for " + platform + ". Set NSH_HOST_DIR.");
-  installArchive(layout);
-  return { dir: layout.dir, label: "SDK " + json(spec).version };
-}
-
-function generate(dir, label, streamUrl, manifest, backend) {
+function generate(label, streamUrl, manifest, backend) {
   const modules = manifest.sets.map((set) => ({
     name: set.specifier, exports: set.exports.map((entry) => entry.name),
   }));
@@ -44,7 +26,6 @@ function generate(dir, label, streamUrl, manifest, backend) {
     throw Error("Playground requires a Native build with baldron-nsh-native.Fff and nsh-icon.Icon");
   if (streamDemo && !native.includes("AudioDeck"))
     throw Error("The stream demo needs an AudioDeck build. Select one with --ci=RUN_ID.");
-  installBindings(dir, app);
   const samples = ["counter", "gc"].map((name) => {
     const bytes = readFileSync(join(repo, "native/tests/fixtures", name + ".wasm"));
     return "export const " + name + " = new Uint8Array([" + bytes.join(",") + "]);";
@@ -54,7 +35,7 @@ function generate(dir, label, streamUrl, manifest, backend) {
   if (moonbit && !includeParser)
     console.warn("This host lacks WasmInstance. For MoonBit use node playground --ci --moonbit.");
   if (includeParser) {
-    execFileSync("moon", ["build", "--target", "wasm,wasm-gc", "--release"], { cwd: ast, stdio: "inherit" });
+    execFileSync("moon", ["build", "--target", "wasm,wasm-gc", "--release"], { cwd: ast, stdio: "inherit", windowsHide: true });
   }
   for (const [name, target] of [["moon", "wasm"], ["moonGC", "wasm-gc"]]) {
     const bytes = includeParser && readFileSync(join(ast, "_build", target, "release/build/ast.wasm"));
@@ -93,31 +74,18 @@ async function main() {
   }
   if (streamDemo && command !== "dev" && command !== "test")
     throw Error("--stream-demo is available for dev and test only.");
-  const local = process.env.NSH_HOST_DIR;
-  if (ci && local) throw Error("Choose --ci or NSH_HOST_DIR, not both");
-  const { dir, label } = local ? { dir: resolve(local), label: "Local" }
-    : ci ? fromCI(join(repo, "target/playground"), platform, ci.slice(5)) : await released();
-  const layout = plan(app, { NSH_HOST_DIR: dir });
-  if (!layout) throw Error("Playground requires a prebuilt Native host");
+  const host = example(app, ci?.slice(5));
   const server = command === "test" || streamDemo ? await fixtureServer() : null;
   try {
-    await launch(dir, label, layout, server?.url || "");
+    await launch(host, server?.url || "");
   } finally {
     server?.close();
   }
 }
 
-async function launch(dir, label, layout, streamUrl) {
-  const manifest = json(join(dir, "native-modules.json"));
-  const env = { ...process.env, ...layout.environment() };
-  // Resolve a caller-relative NSH_BIN before changing to the app directory.
-  if (env.NSH_BIN?.includes("/") || env.NSH_BIN?.includes(sep))
-    env.NSH_BIN = resolve(env.NSH_BIN);
-  const cli = env.NSH_BIN || "nsh";
-  const version = command === "setup" ? undefined
-    : execFileSync(cli, ["--version"], { cwd: app, env, encoding: "utf8" }).trim();
-  checkVersions(manifest.nsh, version);
-  generate(dir, label, streamUrl, manifest, layout.backend);
+async function launch(host, streamUrl) {
+  const { env, source: label, manifest, backend } = host;
+  generate(label, streamUrl, manifest, backend);
   console.log("NSH Playground ·", label, "·", platform, "· NSH", manifest.nsh);
   if (command === "setup") return;
   if (streamUrl) {
@@ -131,18 +99,13 @@ async function launch(dir, label, layout, streamUrl) {
   const args = { dev: ["dev", "--target", target], test: ["test", "Playground.test.tsx", "--target", target, "-v"],
     check: ["check"], build: ["build", "--release"] }[command];
   if (filter) args.push("--filter", filter.slice(9));
-  process.exitCode = await new Promise((resolve, reject) => {
-    const child = spawn(cli, args, { cwd: app, env, stdio: "inherit" });
-    child.once("error", reject);
-    child.once("exit", (code) => resolve(code ?? 1));
-  });
+  process.exitCode = await execute(host, args);
 }
 
 main().catch((error) => {
   const missing = {
     gh: "Install GitHub CLI and run gh auth login to use --ci.",
     moon: "Install MoonBit or omit --moonbit.",
-    nsh: "Install the NSH CLI matching the selected host or set NSH_BIN to its executable.",
   };
   console.error("Playground:", error.code === "ENOENT" && missing[error.path] || error.message);
   process.exitCode = 1;

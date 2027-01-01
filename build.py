@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tarfile
 import tempfile
 
@@ -59,10 +60,18 @@ def main():
     binary = target / "release" / name
     if args.component == "cli":
         smoke(binary)
+    launcher = None
+    if system == "windows" and args.component == "native":
+        subprocess.run(["cargo", "build", "--locked", "--release", "--manifest-path",
+                        "launcher/Cargo.toml", "--target-dir", target], check=True)
+        launcher = target / "release/nsh-launch.exe"
+        subprocess.run([sys.executable, "ci/smoke_launcher.py", launcher], check=True, timeout=90)
     Path("dist").mkdir(exist_ok=True)
     with tarfile.open(f"dist/dschat-{args.component}-{args.platform}.tar.gz", "w:gz") as archive:
         folder = "bin" if args.component == "cli" else f"runtime/{system if args.component == 'native' else 'gpui'}"
         archive.add(binary, arcname=f"{folder}/{name}")
+        if launcher:
+            archive.add(launcher, arcname="tools/nsh-launch.exe")
         if args.component == "native":
             description = subprocess.check_output([binary, "--describe-custom-nsh"], timeout=30)
             registry = json.loads(description)

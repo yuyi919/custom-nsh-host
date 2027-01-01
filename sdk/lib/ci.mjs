@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 const repository = "yuyi919/custom-nsh-host";
 const api = "repos/" + repository + "/actions";
-const ghJSON = (...args) => JSON.parse(execFileSync("gh", args, { encoding: "utf8" }));
+const ghJSON = (...args) => JSON.parse(execFileSync("gh", args, { encoding: "utf8", windowsHide: true }));
 
 export function findArtifact(runs, artifacts, platform) {
   for (const run of runs) {
@@ -19,7 +19,7 @@ export function findArtifact(runs, artifacts, platform) {
 
 function download(id) {
   // Keep redirect URLs out of the terminal on download errors.
-  const result = spawnSync("gh", ["api", api + "/artifacts/" + id + "/zip"], { maxBuffer: 128 * 1024 * 1024 });
+  const result = spawnSync("gh", ["api", api + "/artifacts/" + id + "/zip"], { windowsHide: true, maxBuffer: 128 * 1024 * 1024 });
   if (result.status !== 0) throw Error("Cannot download artifact " + id +
     ". Check gh auth status and artifact retention, or set NSH_HOST_DIR.");
   return result.stdout;
@@ -36,12 +36,16 @@ export function extractHost(base, platform, artifact, fetch = download) {
     try {
       const archive = "dschat-native-" + platform + ".tar.gz";
       writeFileSync(join(tmp, "host.zip"), data);
-      if (process.platform === "win32") execFileSync("tar", ["-xf", "host.zip", archive], { cwd: tmp });
-      else execFileSync("unzip", ["-q", "host.zip", archive], { cwd: tmp });
-      execFileSync("tar", ["-xzf", archive], { cwd: tmp });
+      if (process.platform === "win32") execFileSync("tar", ["-xf", "host.zip", archive], { cwd: tmp, windowsHide: true });
+      else execFileSync("unzip", ["-q", "host.zip", archive], { cwd: tmp, windowsHide: true });
+      execFileSync("tar", ["-xzf", archive], { cwd: tmp, windowsHide: true });
       rmSync(join(tmp, archive));
       rmSync(join(tmp, "host.zip"));
-      renameSync(tmp, dir);
+      try {
+        renameSync(tmp, dir);
+      } catch (error) {
+        if (!existsSync(dir)) throw error; // Another caller finished first.
+      }
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

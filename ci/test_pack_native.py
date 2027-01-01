@@ -17,7 +17,7 @@ class NativePackageTests(unittest.TestCase):
             for system, platform, cpu in (("linux", "linux", "x64"), ("windows", "win32", "x64"), ("macos", "darwin", "arm64")):
                 host = f"runtime/{system}/nsh-{system}-host" + (".exe" if system == "windows" else "")
                 with tarfile.open(root / f"dschat-native-{system}-{cpu}.tar.gz", "w:gz") as archive:
-                    for name in (host, "native-modules.json", "licenses/FFF-MIT", "icons/lucide.ts"):
+                    for name in (host, "native-modules.json", "licenses/FFF-MIT", "icons/lucide.ts", "tools/nsh-launch.exe"):
                         entry = tarfile.TarInfo(name)
                         data = b'{"sets":[{}]}' if name.endswith(".json") else b"abc"
                         entry.size = len(data)
@@ -37,6 +37,7 @@ class NativePackageTests(unittest.TestCase):
                     self.assertIn("package/icons/lucide.ts", package.getnames())
                     binary, = [p for p in package if p.name.startswith("package/runtime/")]
                     self.assertTrue(binary.mode & 0o111)
+                    self.assertEqual("package/tools/nsh-launch.exe" in package.getnames(), info["os"][0] == "win32")
 
     def test_legacy_archive_only_allowed_in_backfill(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -84,7 +85,7 @@ class NativePackageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self.assertEqual(pack_release(root, "v0.0.3"), [])
-            for name in ("bin/nsh-host.mjs", "lib/runtime.mjs", "lib/helper.mjs", "lib/wasm.mjs", "lib/wasm.d.mts",
+            for name in ("bin/nsh-host.mjs", "lib/runtime.mjs", "lib/launcher.mjs", "lib/toolchains.json", "lib/helper.mjs", "lib/wasm.mjs", "lib/wasm.d.mts",
                          "lib/catalog.mjs", "lib/catalog.d.mts", "test/test.mjs"):
                 path = root / name
                 path.parent.mkdir(exist_ok=True)
@@ -98,6 +99,9 @@ class NativePackageTests(unittest.TestCase):
                 self.assertEqual(manifest["version"], "0.0.3-dev.42")
                 self.assertEqual(manifest["type"], "module")
                 self.assertEqual(manifest["bin"]["nsh-host"].removeprefix("./"), "bin/nsh-host.mjs")
+                self.assertIn("package/lib/toolchains.json", archive.getnames())
+                self.assertIn("package/lib/launcher.mjs", archive.getnames())
+                self.assertEqual(manifest["exports"]["./launcher"], "./lib/launcher.mjs")
                 self.assertEqual(manifest["exports"]["./runtime"], "./lib/runtime.mjs")
                 for subpath in ("./wasm", "./catalog"):
                     entry = manifest["exports"][subpath]
