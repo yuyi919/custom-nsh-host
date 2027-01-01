@@ -9,6 +9,6 @@
     "test": "node run.mjs test"
   },
   "dependencies": {
-    "@yuyi919/nsh-host": "https://github.com/yuyi919/custom-nsh-host/releases/download/v0.0.3-dev.50217152568/nsh-host.tgz"
+    "@yuyi919/nsh-host": "https://github.com/yuyi919/custom-nsh-host/releases/download/v0.0.3-dev.53177867088/nsh-host.tgz"
   }
 }

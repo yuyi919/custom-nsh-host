@@ -86,16 +86,13 @@ node examples/bookmarks --import-legacy="/absolute/path/to/dev.baldron.bookmarks
 
 ## 平台验收
 
-下表记录上一轮应用能力验收。该轮 Windows 归档不含新版启动器，日常使用请按上方说明选择锁定的预发布。
-
-[构建 52947847875](https://github.com/yuyi919/custom-nsh-host/actions/runs/52947847875) 使用提交 [e8fa994](https://github.com/yuyi919/custom-nsh-host/commit/e8fa9942587f96f5b9abf21d654fd2edcab62530) 和 NSH 0.11.1。产物在 Actions 保留期内可用 `node examples/bookmarks setup --ci=52947847875` 选取。过期后请选新的兼容构建。
+[预发布 v0.0.3-dev.53177867088](https://github.com/yuyi919/custom-nsh-host/releases/tag/v0.0.3-dev.53177867088) 使用[构建 53176266817](https://github.com/yuyi919/custom-nsh-host/actions/runs/53176266817) 的 Windows、Linux Native 产物和[发布工作流](https://github.com/yuyi919/custom-nsh-host/actions/runs/53177867088) 打包的 SDK。两平台均在禁止写入 Cargo 输出目录的条件下先完成纯浏览测试，再构建归档工具。
 
 | 目标 | 结果 |
 | --- | --- |
-| [Windows x64 Native](https://github.com/yuyi919/custom-nsh-host/actions/runs/52947847875/job/163929932214) | 原生 102 项通过，另 2 项需要音频输出设备的测试跳过。QuickSearch 3 项、示例工具 8 项、Playground 13 项和 Folio 两组各 2 项窗口测试通过。含 Windows 映射关闭、扩容重开和 TTL 测试。 |
-| [Linux x64 Native](https://github.com/yuyi919/custom-nsh-host/actions/runs/52947847875/job/163929932276) | 原生 112 项、示例工具 9 项、Playground 13 项和 Folio 两组各 2 项窗口测试通过。另在本地用该产物和真实 CPU 模型跑通 `test --clip` 两项。 |
-| [Windows x64 GPUI](https://github.com/yuyi919/custom-nsh-host/actions/runs/52947847875/job/163929932248) | 宿主编译、打包和归档校验通过。未运行 GPUI 窗口，Folio 启动器选择 Native。 |
-| macOS | 本轮未构建或运行。 |
+| [Windows x64 Native](https://github.com/yuyi919/custom-nsh-host/actions/runs/53176266817/job/164669558933) | 原生 102 项、QuickSearch 3 项、工具 8 项、Playground 13 项和 Folio 两组各 2 项通过。Windows 启动器验证 CLI 结束、调用方退出与取消时回收进程树。无音频设备，另有 2 项硬件测试跳过。 |
+| [Linux x64 Native](https://github.com/yuyi919/custom-nsh-host/actions/runs/53176266817/job/164669558989) | 原生 112 项、工具 9 项、Playground 13 项和 Folio 两组各 2 项通过。发布后本地再用公开包运行纯浏览和完整归档。 |
+| GPUI 和 macOS | 本轮没有发布对应的自定义宿主。Folio 要求 Native 和 LocalCatalog。 |
 
 两个 Native 任务都对本次打包的自定义宿主执行 `setup`、类型检查、应用打包、无工具权限浏览和完整归档。完整流程覆盖取消、仅 HTML、长图、Markdown、分类、双链、三种查询、重建和删除。Windows 未测试可选 CLIP。SDK 试打包和增量重放记录见[宿主验证](../../research/LOCAL-SEARCH.md#预构建验收)。
 
